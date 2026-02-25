@@ -1,0 +1,1 @@
+//! cost pricing module (stub)

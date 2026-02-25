@@ -1,0 +1,1 @@
+//! cases types module (stub)

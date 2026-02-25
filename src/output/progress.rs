@@ -1,0 +1,1 @@
+//! output progress module (stub)

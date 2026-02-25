@@ -1,0 +1,1 @@
+//! provider resolver module (stub)

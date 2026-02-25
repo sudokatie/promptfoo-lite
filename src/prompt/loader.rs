@@ -1,0 +1,1 @@
+//! prompt loader module (stub)
