@@ -1,6 +1,6 @@
 //! Prompt loading - read prompts from files or stdin
 
-use std::io::{self, BufRead, Read};
+use std::io::{self, Read};
 use std::path::Path;
 
 use crate::error::{Error, Result};

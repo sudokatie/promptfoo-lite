@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// A single test case for prompt evaluation
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TestCase {
     /// Variables to substitute into the prompt
     #[serde(default)]
@@ -39,17 +39,6 @@ impl TestCase {
         Self {
             vars,
             expected: Some(expected),
-            description: None,
-            metadata: HashMap::new(),
-        }
-    }
-}
-
-impl Default for TestCase {
-    fn default() -> Self {
-        Self {
-            vars: HashMap::new(),
-            expected: None,
             description: None,
             metadata: HashMap::new(),
         }
