@@ -97,6 +97,29 @@ pub fn check_api_key(provider: &str) -> Result<String> {
     }
 }
 
+/// Create a provider instance from a model string
+pub fn create_provider(model: &str) -> Result<Box<dyn super::Provider>> {
+    let (provider_name, model_name) = resolve(model);
+    
+    match provider_name {
+        "openai" => {
+            let api_key = check_api_key("openai")?;
+            Ok(Box::new(super::openai::OpenAiProvider::new(api_key, model_name.to_string())))
+        }
+        "anthropic" => {
+            let api_key = check_api_key("anthropic")?;
+            Ok(Box::new(super::anthropic::AnthropicProvider::new(api_key, model_name.to_string())))
+        }
+        "ollama" => {
+            Ok(Box::new(super::ollama::OllamaProvider::new(model_name.to_string())))
+        }
+        _ => {
+            // Default to ollama for unknown providers
+            Ok(Box::new(super::ollama::OllamaProvider::new(model_name.to_string())))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

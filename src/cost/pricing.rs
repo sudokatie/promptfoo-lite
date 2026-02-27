@@ -128,6 +128,28 @@ fn get_openrouter_pricing(model: &str) -> Option<Pricing> {
     None
 }
 
+/// Get pricing for a model, inferring the provider
+pub fn get_pricing_for_model(model: &str) -> Option<Pricing> {
+    // Try to infer provider from model name
+    let model_lower = model.to_lowercase();
+    
+    if model_lower.starts_with("gpt-") || model_lower.starts_with("o1-") {
+        return get_pricing("openai", model);
+    }
+    if model_lower.starts_with("claude") {
+        return get_pricing("anthropic", model);
+    }
+    
+    // Try all providers
+    for provider in ["openai", "anthropic", "ollama"] {
+        if let Some(p) = get_pricing(provider, model) {
+            return Some(p);
+        }
+    }
+    
+    None
+}
+
 /// List all known models with their providers
 pub fn list_models() -> Vec<(&'static str, &'static str, Pricing)> {
     vec![

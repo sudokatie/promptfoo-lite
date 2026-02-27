@@ -1,7 +1,12 @@
 //! Command execution
 
-use super::args::{Args, Command};
+use std::fs;
+
+use super::args::{Args, Command, CompareArgs, OutputFormat};
+use crate::cases::loader as cases_loader;
 use crate::error::{Error, Result};
+use crate::provider::resolver;
+use crate::runner::compare::{format_json, format_markdown, format_text, CompareConfig, Comparer};
 
 /// Execute the CLI command
 pub async fn execute(args: Args) -> Result<()> {
@@ -13,18 +18,319 @@ pub async fn execute(args: Args) -> Result<()> {
     }
 }
 
-async fn cmd_compare(_args: super::args::CompareArgs) -> Result<()> {
-    Err(Error::NotImplemented("compare command".into()))
+async fn cmd_compare(args: CompareArgs) -> Result<()> {
+    // Load prompts (get raw text, not parsed)
+    let prompt_a = fs::read_to_string(&args.prompt_a).map_err(|e| Error::Input {
+        message: format!("Failed to read prompt file: {}", e),
+        path: Some(args.prompt_a.clone()),
+        line: None,
+    })?;
+    let prompt_b = fs::read_to_string(&args.prompt_b).map_err(|e| Error::Input {
+        message: format!("Failed to read prompt file: {}", e),
+        path: Some(args.prompt_b.clone()),
+        line: None,
+    })?;
+
+    // Load test cases
+    let test_cases = if let Some(ref cases_path) = args.cases {
+        let content = fs::read_to_string(cases_path).map_err(|e| Error::Input {
+            message: format!("Failed to read cases file: {}", e),
+            path: Some(cases_path.clone()),
+            line: None,
+        })?;
+        cases_loader::load_content(&content)?
+    } else {
+        // Create test cases from CLI vars if provided
+        if args.vars.is_empty() {
+            vec![]
+        } else {
+            vec![crate::cases::types::TestCase {
+                vars: args.vars.iter().cloned().collect(),
+                expected: None,
+                description: None,
+                metadata: Default::default(),
+            }]
+        }
+    };
+
+    // Create provider
+    let provider = resolver::create_provider(&args.model)?;
+
+    // Configure comparison
+    let config = CompareConfig {
+        model: args.model.clone(),
+        temperature: args.temperature,
+        max_tokens: args.max_tokens,
+        stream: !args.no_stream,
+        show_color: !args.no_color,
+    };
+
+    // Run comparison
+    let comparer = Comparer::new();
+    let results = comparer
+        .compare(provider.as_ref(), &prompt_a, &prompt_b, &test_cases, &config)
+        .await?;
+
+    // Get prompt names from file paths
+    let prompt_a_name = args
+        .prompt_a
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Prompt A".to_string());
+    let prompt_b_name = args
+        .prompt_b
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "Prompt B".to_string());
+
+    // Format output
+    let output = match args.output {
+        OutputFormat::Text => format_text(&results, &prompt_a_name, &prompt_b_name, !args.no_color),
+        OutputFormat::Json => format_json(&results, &prompt_a_name, &prompt_b_name)?,
+        OutputFormat::Markdown => {
+            format_markdown(&results, &prompt_a_name, &prompt_b_name, &args.model)
+        }
+    };
+
+    println!("{}", output);
+    Ok(())
 }
 
-async fn cmd_run(_args: super::args::RunArgs) -> Result<()> {
-    Err(Error::NotImplemented("run command".into()))
+async fn cmd_run(args: super::args::RunArgs) -> Result<()> {
+    use crate::output::text::format_cost;
+    use crate::cost::pricing;
+    use crate::prompt::{parser, template};
+    use crate::runner::executor::Executor;
+    use crate::types::RequestConfig;
+    use std::collections::HashMap;
+
+    // Load prompt
+    let prompt_content = if args.prompt.to_str() == Some("-") {
+        use std::io::Read;
+        let mut content = String::new();
+        std::io::stdin().read_to_string(&mut content).map_err(|e| Error::Input {
+            message: format!("Failed to read from stdin: {}", e),
+            path: None,
+            line: None,
+        })?;
+        content
+    } else {
+        fs::read_to_string(&args.prompt).map_err(|e| Error::Input {
+            message: format!("Failed to read prompt file: {}", e),
+            path: Some(args.prompt.clone()),
+            line: None,
+        })?
+    };
+
+    // Parse and render prompt with vars
+    let parsed = parser::parse(&prompt_content);
+    let vars: HashMap<String, String> = args.vars.iter().cloned().collect();
+    let rendered = template::render(&parsed, &vars);
+
+    // Create provider
+    let provider = resolver::create_provider(&args.model)?;
+
+    // Configure request
+    let config = RequestConfig {
+        temperature: args.temperature,
+        max_tokens: args.max_tokens,
+        stream: !args.no_stream,
+        ..Default::default()
+    };
+
+    // Execute
+    let executor = Executor::new();
+    let response = executor.execute(provider.as_ref(), &args.model, &rendered.text, &config).await?;
+
+    // Calculate cost
+    let pricing_info = pricing::get_pricing(provider.name(), &args.model);
+    let cost = pricing_info
+        .as_ref()
+        .map(|p| p.calculate(response.tokens_in, response.tokens_out))
+        .unwrap_or(0.0);
+
+    // Output
+    match args.output {
+        OutputFormat::Text => {
+            println!("{}", response.content);
+            eprintln!("\n---");
+            eprintln!("Tokens: {}in/{}out | Latency: {}ms | Cost: {}", 
+                response.tokens_in, response.tokens_out,
+                response.latency.as_millis(),
+                format_cost(cost));
+        }
+        OutputFormat::Json => {
+            let output = serde_json::json!({
+                "response": response.content,
+                "tokens_in": response.tokens_in,
+                "tokens_out": response.tokens_out,
+                "latency_ms": response.latency.as_millis() as u64,
+                "cost_usd": cost
+            });
+            println!("{}", serde_json::to_string_pretty(&output)?);
+        }
+        OutputFormat::Markdown => {
+            println!("## Response\n");
+            println!("{}\n", response.content);
+            println!("---\n");
+            println!("| Metric | Value |");
+            println!("|--------|-------|");
+            println!("| Tokens (in/out) | {}/{} |", response.tokens_in, response.tokens_out);
+            println!("| Latency | {}ms |", response.latency.as_millis());
+            println!("| Cost | {} |", format_cost(cost));
+        }
+    }
+
+    Ok(())
 }
 
-async fn cmd_models(_args: super::args::ModelsArgs) -> Result<()> {
-    Err(Error::NotImplemented("models command".into()))
+async fn cmd_models(args: super::args::ModelsArgs) -> Result<()> {
+    use crate::cost::pricing;
+
+    let models = pricing::list_models();
+    
+    // Filter by provider if specified
+    let filtered: Vec<_> = if let Some(ref provider) = args.provider {
+        models.iter()
+            .filter(|(p, _, _)| p == provider)
+            .collect()
+    } else {
+        models.iter().collect()
+    };
+
+    match args.output {
+        OutputFormat::Text => {
+            println!("{:<15} {:<30} {:>15} {:>15}", "Provider", "Model", "Input $/1M", "Output $/1M");
+            println!("{:-<15} {:-<30} {:-<15} {:-<15}", "", "", "", "");
+            for (provider, model, pricing_info) in &filtered {
+                println!("{:<15} {:<30} {:>15.4} {:>15.4}", 
+                    provider, model, 
+                    pricing_info.input_per_million, 
+                    pricing_info.output_per_million);
+            }
+            println!("\nTotal: {} models", filtered.len());
+        }
+        OutputFormat::Json => {
+            let output: Vec<_> = filtered.iter()
+                .map(|(provider, model, pricing_info)| {
+                    serde_json::json!({
+                        "provider": provider,
+                        "model": model,
+                        "input_per_million": pricing_info.input_per_million,
+                        "output_per_million": pricing_info.output_per_million
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::to_string_pretty(&output)?);
+        }
+        OutputFormat::Markdown => {
+            println!("# Available Models\n");
+            println!("| Provider | Model | Input $/1M | Output $/1M |");
+            println!("|----------|-------|------------|-------------|");
+            for (provider, model, pricing_info) in &filtered {
+                println!("| {} | {} | ${:.4} | ${:.4} |", 
+                    provider, model, 
+                    pricing_info.input_per_million, 
+                    pricing_info.output_per_million);
+            }
+        }
+    }
+
+    Ok(())
 }
 
-async fn cmd_cost(_args: super::args::CostArgs) -> Result<()> {
-    Err(Error::NotImplemented("cost command".into()))
+async fn cmd_cost(args: super::args::CostArgs) -> Result<()> {
+    use crate::cost::estimator::Estimator;
+    use crate::output::text::format_cost;
+    use crate::prompt::{parser, template};
+    use std::collections::HashMap;
+
+    // Load prompt
+    let prompt_content = fs::read_to_string(&args.prompt).map_err(|e| Error::Input {
+        message: format!("Failed to read prompt file: {}", e),
+        path: Some(args.prompt.clone()),
+        line: None,
+    })?;
+
+    // Load test cases if provided
+    let test_cases = if let Some(ref cases_path) = args.cases {
+        let content = fs::read_to_string(cases_path).map_err(|e| Error::Input {
+            message: format!("Failed to read cases file: {}", e),
+            path: Some(cases_path.clone()),
+            line: None,
+        })?;
+        cases_loader::load_content(&content)?
+    } else {
+        vec![]
+    };
+
+    // Parse prompt template
+    let parsed = parser::parse(&prompt_content);
+
+    // Build list of rendered prompts
+    let prompts: Vec<String> = if test_cases.is_empty() {
+        let vars: HashMap<String, String> = args.vars.iter().cloned().collect();
+        let rendered = template::render(&parsed, &vars);
+        vec![rendered.text]
+    } else {
+        test_cases
+            .iter()
+            .map(|case| {
+                let mut vars: HashMap<String, String> = case.vars.clone();
+                // Add CLI vars (they override case vars)
+                for (k, v) in &args.vars {
+                    vars.insert(k.clone(), v.clone());
+                }
+                template::render(&parsed, &vars).text
+            })
+            .collect()
+    };
+
+    // Estimate costs
+    let estimator = Estimator::new();
+    let batch = estimator.estimate_batch(&prompts, &args.model, 1024);
+
+    // Output
+    match args.output {
+        OutputFormat::Text => {
+            println!("Cost Estimate for: {}", args.model);
+            println!("{:-<50}", "");
+            println!("Prompts: {}", batch.count);
+            println!("Total input tokens: {}", batch.total_input_tokens);
+            println!("Max output tokens (per prompt): 1024");
+            println!();
+            println!("Estimated cost:");
+            println!("  Minimum (input only): {}", format_cost(batch.total_min_cost));
+            println!("  Maximum (with output): {}", format_cost(batch.total_max_cost));
+            
+            if batch.estimates.first().and_then(|e| e.pricing.as_ref()).is_none() {
+                println!("\nNote: No pricing data available for model '{}'", args.model);
+            }
+        }
+        OutputFormat::Json => {
+            let output = serde_json::json!({
+                "model": args.model,
+                "prompts": batch.count,
+                "total_input_tokens": batch.total_input_tokens,
+                "total_estimated_output_tokens": batch.total_estimated_output_tokens,
+                "min_cost_usd": batch.total_min_cost,
+                "max_cost_usd": batch.total_max_cost,
+                "has_pricing": batch.estimates.first().and_then(|e| e.pricing.as_ref()).is_some()
+            });
+            println!("{}", serde_json::to_string_pretty(&output)?);
+        }
+        OutputFormat::Markdown => {
+            println!("# Cost Estimate\n");
+            println!("**Model:** {}\n", args.model);
+            println!("| Metric | Value |");
+            println!("|--------|-------|");
+            println!("| Prompts | {} |", batch.count);
+            println!("| Total input tokens | {} |", batch.total_input_tokens);
+            println!("| Max output tokens | {} |", batch.total_estimated_output_tokens);
+            println!("| Min cost (input only) | {} |", format_cost(batch.total_min_cost));
+            println!("| Max cost (with output) | {} |", format_cost(batch.total_max_cost));
+        }
+    }
+
+    Ok(())
 }
