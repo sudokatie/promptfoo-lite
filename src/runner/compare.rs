@@ -18,6 +18,7 @@ use crate::output::text::{ComparisonRow, ComparisonSummary, TextConfig, TextForm
 use crate::prompt::{parser, template};
 use crate::provider::Provider;
 use crate::runner::executor::{Executor, ExecutorConfig};
+use crate::runner::judge::JudgeScore;
 use crate::types::RequestConfig;
 
 /// Configuration for comparison run
@@ -60,6 +61,7 @@ pub struct CompareResult {
     pub latency_b: Duration,
     pub cost_a: f64,
     pub cost_b: f64,
+    pub judge_score: Option<JudgeScore>,
 }
 
 /// Comparison runner
@@ -150,6 +152,7 @@ impl Comparer {
                 latency_b: response_b.latency,
                 cost_a,
                 cost_b,
+                judge_score: None,
             });
         }
 
@@ -257,6 +260,7 @@ impl Comparer {
                         latency_b: response_b.latency,
                         cost_a,
                         cost_b,
+                        judge_score: None,
                     }))
                 }
             })
@@ -321,6 +325,7 @@ pub fn format_text(
             cost_a: result.cost_a,
             cost_b: result.cost_b,
             test_case: result.test_case.clone(),
+            judge_score: result.judge_score.clone(),
         };
         output.push_str(&formatter.format_comparison(&row));
         output.push('\n');
@@ -544,6 +549,7 @@ mod tests {
                 latency_b: Duration::from_millis(80),
                 cost_a: 0.001,
                 cost_b: 0.0008,
+                judge_score: None,
             },
             CompareResult {
                 test_case: None,
@@ -557,6 +563,7 @@ mod tests {
                 latency_b: Duration::from_millis(80),
                 cost_a: 0.001,
                 cost_b: 0.0008,
+                judge_score: None,
             },
         ];
 
@@ -583,6 +590,7 @@ mod tests {
             latency_b: Duration::from_millis(80),
             cost_a: 0.001,
             cost_b: 0.0008,
+            judge_score: None,
         }];
 
         let summary = build_summary(&results, "Prompt A", "Prompt B");
@@ -605,6 +613,7 @@ mod tests {
             latency_b: Duration::from_millis(80),
             cost_a: 0.001,
             cost_b: 0.0008,
+            judge_score: None,
         }];
 
         let output = format_text(&results, "A", "B", false);
@@ -626,6 +635,7 @@ mod tests {
             latency_b: Duration::from_millis(80),
             cost_a: 0.001,
             cost_b: 0.0008,
+            judge_score: None,
         }];
 
         let output = format_json(&results, "A", "B").unwrap();
@@ -647,6 +657,7 @@ mod tests {
             latency_b: Duration::from_millis(80),
             cost_a: 0.001,
             cost_b: 0.0008,
+            judge_score: None,
         }];
 
         let output = format_markdown(&results, "A", "B", "gpt-4o");

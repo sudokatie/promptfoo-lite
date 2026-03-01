@@ -22,6 +22,7 @@ fn sample_results() -> Vec<CompareResult> {
             latency_b: Duration::from_millis(120),
             cost_a: 0.00012,
             cost_b: 0.0001,
+            judge_score: None,
         },
         CompareResult {
             test_case: Some("Test 2".into()),
@@ -35,6 +36,7 @@ fn sample_results() -> Vec<CompareResult> {
             latency_b: Duration::from_millis(140),
             cost_a: 0.00008,
             cost_b: 0.00011,
+            judge_score: None,
         },
     ]
 }

@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use colored::Colorize;
 
+use crate::runner::judge::{JudgeScore, Winner};
+
 /// Configuration for text output
 #[derive(Debug, Clone)]
 pub struct TextConfig {
@@ -43,6 +45,7 @@ pub struct ComparisonRow {
     pub cost_a: f64,
     pub cost_b: f64,
     pub test_case: Option<String>,
+    pub judge_score: Option<JudgeScore>,
 }
 
 /// Summary statistics for a comparison run
@@ -121,6 +124,23 @@ impl TextFormatter {
             let metrics_a = self.format_metrics(row.tokens_a, row.latency_a, row.cost_a);
             let metrics_b = self.format_metrics(row.tokens_b, row.latency_b, row.cost_b);
             output.push_str(&format!("{:<width$}{sep}{:<width$}\n", metrics_a, metrics_b));
+        }
+
+        // Judge score row if present
+        if let Some(ref judge) = row.judge_score {
+            output.push('\n');
+            let winner_label = match judge.winner {
+                Winner::A => self.styled("Winner: A", Style::Success),
+                Winner::B => self.styled("Winner: B", Style::Success),
+                Winner::Tie => self.styled("Tie", Style::Dim),
+            };
+            output.push_str(&format!(
+                "Judge: {} (score: {})\n",
+                winner_label, judge.score
+            ));
+            if !judge.explanation.is_empty() {
+                output.push_str(&format!("Reason: {}\n", judge.explanation));
+            }
         }
 
         output
@@ -383,6 +403,7 @@ mod tests {
             cost_a: 0.001,
             cost_b: 0.0008,
             test_case: None,
+            judge_score: None,
         };
         let output = formatter.format_comparison(&row);
         assert!(output.contains("Hello"));
@@ -404,9 +425,41 @@ mod tests {
             cost_a: 0.001,
             cost_b: 0.001,
             test_case: Some("Test 1".into()),
+            judge_score: None,
         };
         let output = formatter.format_comparison(&row);
         assert!(output.contains("Test Case: Test 1"));
+    }
+
+    #[test]
+    fn test_formatter_with_judge_score() {
+        let config = TextConfig {
+            color: false,
+            ..Default::default()
+        };
+        let formatter = TextFormatter::with_config(config);
+        let row = ComparisonRow {
+            prompt_a: "A".into(),
+            prompt_b: "B".into(),
+            response_a: "Response A".into(),
+            response_b: "Response B".into(),
+            tokens_a: (10, 5),
+            tokens_b: (10, 5),
+            latency_a: Duration::from_millis(100),
+            latency_b: Duration::from_millis(100),
+            cost_a: 0.001,
+            cost_b: 0.001,
+            test_case: None,
+            judge_score: Some(JudgeScore {
+                score: 8,
+                explanation: "A is more detailed".into(),
+                winner: Winner::A,
+            }),
+        };
+        let output = formatter.format_comparison(&row);
+        assert!(output.contains("Winner: A"));
+        assert!(output.contains("score: 8"));
+        assert!(output.contains("A is more detailed"));
     }
 
     #[test]

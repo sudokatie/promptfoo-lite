@@ -10,6 +10,7 @@ use crate::cases::loader as cases_loader;
 use crate::error::{Error, Result};
 use crate::provider::resolver;
 use crate::runner::compare::{format_json, format_markdown, format_text, CompareConfig, Comparer};
+use crate::runner::judge::Judge;
 
 /// Execute the CLI command
 pub async fn execute(args: Args) -> Result<()> {
@@ -89,9 +90,50 @@ async fn cmd_compare(args: CompareArgs) -> Result<()> {
 
     // Run comparison
     let comparer = Comparer::new();
-    let results = comparer
+    let mut results = comparer
         .compare_parallel(provider, &prompt_a, &prompt_b, &test_cases, &config)
         .await?;
+
+    // Run judge scoring if enabled
+    if let Some(ref judge_model) = args.judge {
+        // Load custom rubric if provided
+        let judge = if let Some(ref rubric_path) = args.judge_rubric {
+            let rubric = fs::read_to_string(rubric_path).map_err(|e| Error::Input {
+                message: format!("Failed to read judge rubric file: {}", e),
+                path: Some(rubric_path.clone()),
+                line: None,
+            })?;
+            Judge::with_rubric(rubric)
+        } else {
+            Judge::new()
+        };
+
+        // Create provider for judge model
+        let judge_provider = resolver::create_provider(judge_model)?;
+
+        // Score each result
+        if !args.quiet {
+            eprintln!("Running judge evaluation with {}...", judge_model);
+        }
+        for result in &mut results {
+            match judge
+                .judge(
+                    judge_provider.as_ref(),
+                    judge_model,
+                    &result.response_a,
+                    &result.response_b,
+                )
+                .await
+            {
+                Ok(score) => {
+                    result.judge_score = Some(score);
+                }
+                Err(e) => {
+                    eprintln!("Warning: Judge failed for test case: {}", e);
+                }
+            }
+        }
+    }
 
     // Get prompt names from file paths
     let prompt_a_name = args
