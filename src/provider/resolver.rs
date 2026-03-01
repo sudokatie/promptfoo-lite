@@ -110,6 +110,10 @@ pub fn create_provider(model: &str) -> Result<Box<dyn super::Provider>> {
             let api_key = check_api_key("anthropic")?;
             Ok(Box::new(super::anthropic::AnthropicProvider::new(api_key, model_name.to_string())))
         }
+        "openrouter" => {
+            let api_key = check_api_key("openrouter")?;
+            Ok(Box::new(super::openrouter::OpenRouterProvider::new(api_key, model_name.to_string())))
+        }
         "ollama" => {
             Ok(Box::new(super::ollama::OllamaProvider::new(model_name.to_string())))
         }

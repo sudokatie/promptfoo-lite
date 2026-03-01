@@ -15,21 +15,30 @@ pub struct RenderResult {
 }
 
 /// Render a parsed prompt with the given variables
+/// 
+/// Variable resolution order (highest to lowest priority):
+/// 1. Explicit vars passed in
+/// 2. Environment variables with PROMPTFOO_VAR_ prefix
 pub fn render(prompt: &ParsedPrompt, vars: &HashMap<String, String>) -> RenderResult {
     let re = Regex::new(r"\{\{(\w+)\}\}").unwrap();
     let mut missing = Vec::new();
 
     let text = re.replace_all(&prompt.raw, |caps: &regex::Captures| {
         let var_name = &caps[1];
-        match vars.get(var_name) {
-            Some(value) => value.clone(),
-            None => {
-                if !missing.contains(&var_name.to_string()) {
-                    missing.push(var_name.to_string());
-                }
-                String::new() // Replace with empty string
-            }
+        // Check explicit vars first
+        if let Some(value) = vars.get(var_name) {
+            return value.clone();
         }
+        // Check environment variables with PROMPTFOO_VAR_ prefix
+        let env_key = format!("PROMPTFOO_VAR_{}", var_name.to_uppercase());
+        if let Ok(value) = std::env::var(&env_key) {
+            return value;
+        }
+        // Not found - add to missing and return empty string
+        if !missing.contains(&var_name.to_string()) {
+            missing.push(var_name.to_string());
+        }
+        String::new()
     }).to_string();
 
     RenderResult { text, missing }

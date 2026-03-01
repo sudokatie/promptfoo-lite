@@ -68,14 +68,21 @@ pf compare prompt_a.txt prompt_b.txt [OPTIONS]
 
 Options:
   -m, --model <MODEL>       Model to use [default: gpt-4o-mini]
-  -V, --var <key=value>     Variable substitution
+  -v, --var <key=value>     Variable substitution (repeatable)
   -c, --cases <FILE>        Test cases (JSON or JSONL)
-  -o, --output <FORMAT>     Output format: text, json, markdown
-  --judge                   Use LLM to score outputs
+  -n, --runs <N>            Runs per test case [default: 1]
+  -o, --output <FORMAT>     Output format: text, json, md [default: text]
+  -f, --file <PATH>         Write output to file
+  -j, --judge               Use LLM to score outputs
   --judge-model <MODEL>     Model for judging [default: gpt-4o]
-  -t, --temperature <T>     Temperature [default: 0.7]
+  --judge-rubric <FILE>     Custom rubric file for judging
+  --temperature <T>         Temperature [default: 0.7]
   --max-tokens <N>          Max output tokens [default: 1024]
+  -p, --parallel <N>        Parallel requests [default: 2]
+  -t, --timeout <SECS>      Request timeout [default: 60]
+  --no-stream               Disable streaming
   --no-color                Disable colored output
+  -q, --quiet               Suppress progress output
 ```
 
 ### run
@@ -87,10 +94,14 @@ pf run prompt.txt [OPTIONS]
 
 Options:
   -m, --model <MODEL>       Model to use [default: gpt-4o-mini]
-  -V, --var <key=value>     Variable substitution
-  -o, --output <FORMAT>     Output format: text, json, markdown
-  -t, --temperature <T>     Temperature [default: 0.7]
+  -v, --var <key=value>     Variable substitution (repeatable)
+  -c, --cases <FILE>        Test cases (JSON or JSONL)
+  -o, --output <FORMAT>     Output format: text, json, md [default: text]
+  -f, --file <PATH>         Write output to file
+  --temperature <T>         Temperature [default: 0.7]
   --max-tokens <N>          Max output tokens [default: 1024]
+  -t, --timeout <SECS>      Request timeout [default: 60]
+  --no-stream               Disable streaming
 ```
 
 ### cost
@@ -180,14 +191,37 @@ Test cases can be JSON or JSONL format:
 
 ## Environment Variables
 
-Set API keys for providers:
+### API Keys
 
 ```bash
 export OPENAI_API_KEY=sk-...
 export ANTHROPIC_API_KEY=sk-ant-...
+export OPENROUTER_API_KEY=sk-or-...
 ```
 
-Ollama doesn't need an API key (runs locally).
+Ollama doesn't need an API key (runs locally). Configure its URL with:
+```bash
+export OLLAMA_HOST=http://localhost:11434
+```
+
+### Defaults
+
+Override default CLI values:
+```bash
+export PROMPTFOO_LITE_MODEL=gpt-4o        # Default model
+export PROMPTFOO_LITE_PARALLEL=4          # Default parallelism
+export PROMPTFOO_LITE_TIMEOUT=120         # Default timeout (seconds)
+```
+
+### Variable Fallback
+
+Variables in prompts can be set via environment with the `PROMPTFOO_VAR_` prefix:
+```bash
+export PROMPTFOO_VAR_STYLE=formal
+export PROMPTFOO_VAR_AUDIENCE=technical
+# Now {{style}} and {{audience}} resolve automatically
+```
+CLI `--var` flags take priority over environment variables.
 
 ## Supported Models
 
@@ -195,7 +229,8 @@ Ollama doesn't need an API key (runs locally).
 |----------|--------|-------|
 | OpenAI | gpt-4o, gpt-4o-mini, gpt-4-turbo, gpt-3.5-turbo, o1-preview, o1-mini | Requires OPENAI_API_KEY |
 | Anthropic | claude-3-opus, claude-3-sonnet, claude-3-haiku, claude-3-5-sonnet | Requires ANTHROPIC_API_KEY |
-| Ollama | Any model | Runs locally at localhost:11434 |
+| OpenRouter | Any model via `openrouter/provider/model` | Requires OPENROUTER_API_KEY |
+| Ollama | Any local model | Uses OLLAMA_HOST or localhost:11434 |
 
 ## Cost Tracking
 

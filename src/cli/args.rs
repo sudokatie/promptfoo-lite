@@ -13,7 +13,7 @@ pub struct Args {
     pub command: Command,
 
     /// Verbosity level
-    #[arg(short, long, action = clap::ArgAction::Count, global = true)]
+    #[arg(long, action = clap::ArgAction::Count, global = true)]
     pub verbose: u8,
 }
 
@@ -38,11 +38,81 @@ pub struct CompareArgs {
     pub prompt_b: PathBuf,
 
     /// Model to use (provider/model or just model name)
-    #[arg(short, long, default_value = "gpt-4o-mini")]
+    #[arg(short, long, default_value_t = default_model())]
     pub model: String,
 
     /// Variable in key=value format
-    #[arg(short = 'V', long = "var", value_parser = parse_var)]
+    #[arg(short = 'v', long = "var", value_parser = parse_var)]
+    pub vars: Vec<(String, String)>,
+
+    /// Test cases file (JSON or JSONL)
+    #[arg(short, long)]
+    pub cases: Option<PathBuf>,
+
+    /// Runs per test case
+    #[arg(short = 'n', long, default_value = "1")]
+    pub runs: usize,
+
+    /// Output format
+    #[arg(short, long, default_value = "text")]
+    pub output: OutputFormat,
+
+    /// Write output to file
+    #[arg(short = 'f', long)]
+    pub file: Option<PathBuf>,
+
+    /// Use LLM as judge to score outputs
+    #[arg(short = 'j', long)]
+    pub judge: bool,
+
+    /// Model to use for judging
+    #[arg(long, default_value = "gpt-4o")]
+    pub judge_model: String,
+
+    /// Custom rubric file for judging
+    #[arg(long)]
+    pub judge_rubric: Option<PathBuf>,
+
+    /// Temperature for model
+    #[arg(long, default_value = "0.7")]
+    pub temperature: f32,
+
+    /// Maximum output tokens
+    #[arg(long, default_value = "1024")]
+    pub max_tokens: u32,
+
+    /// Number of parallel requests
+    #[arg(short = 'p', long, default_value_t = default_parallel())]
+    pub parallel: usize,
+
+    /// Request timeout in seconds
+    #[arg(short = 't', long, default_value_t = default_timeout())]
+    pub timeout: u64,
+
+    /// Disable streaming
+    #[arg(long)]
+    pub no_stream: bool,
+
+    /// Disable color output
+    #[arg(long)]
+    pub no_color: bool,
+
+    /// Suppress progress output
+    #[arg(short = 'q', long)]
+    pub quiet: bool,
+}
+
+#[derive(Parser, Debug)]
+pub struct RunArgs {
+    /// Prompt file or "-" for stdin
+    pub prompt: PathBuf,
+
+    /// Model to use
+    #[arg(short, long, default_value_t = default_model())]
+    pub model: String,
+
+    /// Variable in key=value format
+    #[arg(short = 'v', long = "var", value_parser = parse_var)]
     pub vars: Vec<(String, String)>,
 
     /// Test cases file (JSON or JSONL)
@@ -53,59 +123,21 @@ pub struct CompareArgs {
     #[arg(short, long, default_value = "text")]
     pub output: OutputFormat,
 
-    /// Use LLM as judge to score outputs
-    #[arg(long)]
-    pub judge: bool,
-
-    /// Model to use for judging
-    #[arg(long, default_value = "gpt-4o")]
-    pub judge_model: String,
+    /// Write output to file
+    #[arg(short = 'f', long)]
+    pub file: Option<PathBuf>,
 
     /// Temperature for model
-    #[arg(short, long, default_value = "0.7")]
+    #[arg(long, default_value = "0.7")]
     pub temperature: f32,
 
     /// Maximum output tokens
     #[arg(long, default_value = "1024")]
     pub max_tokens: u32,
 
-    /// Disable streaming
-    #[arg(long)]
-    pub no_stream: bool,
-
-    /// Disable color output
-    #[arg(long)]
-    pub no_color: bool,
-
-    /// Number of concurrent requests
-    #[arg(short = 'C', long, default_value = "3")]
-    pub concurrency: usize,
-}
-
-#[derive(Parser, Debug)]
-pub struct RunArgs {
-    /// Prompt file or "-" for stdin
-    pub prompt: PathBuf,
-
-    /// Model to use
-    #[arg(short, long, default_value = "gpt-4o-mini")]
-    pub model: String,
-
-    /// Variable in key=value format
-    #[arg(short = 'V', long = "var", value_parser = parse_var)]
-    pub vars: Vec<(String, String)>,
-
-    /// Output format
-    #[arg(short, long, default_value = "text")]
-    pub output: OutputFormat,
-
-    /// Temperature for model
-    #[arg(short, long, default_value = "0.7")]
-    pub temperature: f32,
-
-    /// Maximum output tokens
-    #[arg(long, default_value = "1024")]
-    pub max_tokens: u32,
+    /// Request timeout in seconds
+    #[arg(short = 't', long, default_value_t = default_timeout())]
+    pub timeout: u64,
 
     /// Disable streaming
     #[arg(long)]
@@ -129,16 +161,20 @@ pub struct CostArgs {
     pub prompt: PathBuf,
 
     /// Model to use
-    #[arg(short, long, default_value = "gpt-4o-mini")]
+    #[arg(short, long, default_value_t = default_model())]
     pub model: String,
 
     /// Variable in key=value format
-    #[arg(short = 'V', long = "var", value_parser = parse_var)]
+    #[arg(short = 'v', long = "var", value_parser = parse_var)]
     pub vars: Vec<(String, String)>,
 
     /// Test cases file
     #[arg(short, long)]
     pub cases: Option<PathBuf>,
+
+    /// Assumed max output tokens for estimation
+    #[arg(long, default_value = "500")]
+    pub max_tokens: u32,
 
     /// Output format
     #[arg(short, long, default_value = "text")]
@@ -150,7 +186,29 @@ pub enum OutputFormat {
     #[default]
     Text,
     Json,
+    #[value(alias = "md")]
     Markdown,
+}
+
+/// Get default model from env or fallback
+fn default_model() -> String {
+    std::env::var("PROMPTFOO_LITE_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string())
+}
+
+/// Get default parallelism from env or fallback
+fn default_parallel() -> usize {
+    std::env::var("PROMPTFOO_LITE_PARALLEL")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2)
+}
+
+/// Get default timeout from env or fallback
+fn default_timeout() -> u64 {
+    std::env::var("PROMPTFOO_LITE_TIMEOUT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(60)
 }
 
 /// Parse a key=value variable
@@ -195,7 +253,7 @@ mod tests {
     fn test_compare_with_vars() {
         let args = Args::try_parse_from([
             "pf", "compare", "p1.txt", "p2.txt",
-            "--var", "a=1", "--var", "b=2"
+            "-v", "a=1", "-v", "b=2"
         ]).unwrap();
         if let Command::Compare(c) = args.command {
             assert_eq!(c.vars.len(), 2);

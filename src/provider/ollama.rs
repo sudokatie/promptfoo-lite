@@ -19,12 +19,14 @@ pub struct OllamaProvider {
 }
 
 impl OllamaProvider {
-    /// Create a new Ollama provider with default localhost URL
+    /// Create a new Ollama provider, using OLLAMA_HOST env var or default localhost
     pub fn new(model: String) -> Self {
+        let base_url = std::env::var("OLLAMA_HOST")
+            .unwrap_or_else(|_| DEFAULT_OLLAMA_URL.to_string());
         Self {
             model,
             client: Client::new(),
-            base_url: DEFAULT_OLLAMA_URL.to_string(),
+            base_url: base_url.trim_end_matches('/').to_string(),
         }
     }
 
