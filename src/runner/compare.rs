@@ -4,12 +4,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::stream::{self, StreamExt};
+use tokio::sync::Semaphore;
+
 use crate::cases::types::TestCase;
 use crate::cost::pricing;
 use crate::cost::tracker::CostTracker;
 use crate::error::Result;
 use crate::output::json::{JsonComparisonResult, JsonFormatter, JsonSummary, PromptResult, SummaryStats};
 use crate::output::markdown::{MarkdownComparison, MarkdownFormatter, MarkdownSummary, PromptData};
+use crate::output::progress::Progress;
 use crate::output::text::{ComparisonRow, ComparisonSummary, TextConfig, TextFormatter};
 use crate::prompt::{parser, template};
 use crate::provider::Provider;
@@ -24,6 +28,8 @@ pub struct CompareConfig {
     pub max_tokens: u32,
     pub stream: bool,
     pub show_color: bool,
+    pub parallel: usize,
+    pub quiet: bool,
 }
 
 impl Default for CompareConfig {
@@ -34,6 +40,8 @@ impl Default for CompareConfig {
             max_tokens: 1024,
             stream: true,
             show_color: true,
+            parallel: 2,
+            quiet: false,
         }
     }
 }
@@ -144,6 +152,132 @@ impl Comparer {
                 cost_b,
             });
         }
+
+        Ok(results)
+    }
+
+    /// Run comparison with parallel execution
+    pub async fn compare_parallel(
+        &self,
+        provider: Arc<Box<dyn Provider + Send + Sync>>,
+        prompt_a_template: &str,
+        prompt_b_template: &str,
+        test_cases: &[TestCase],
+        config: &CompareConfig,
+    ) -> Result<Vec<CompareResult>> {
+        let parsed_a = parser::parse(prompt_a_template);
+        let parsed_b = parser::parse(prompt_b_template);
+
+        let request_config = RequestConfig {
+            temperature: config.temperature,
+            max_tokens: config.max_tokens,
+            stream: config.stream,
+            ..Default::default()
+        };
+
+        // If no test cases, run with empty vars
+        let cases: Vec<TestCase> = if test_cases.is_empty() {
+            vec![TestCase::default()]
+        } else {
+            test_cases.to_vec()
+        };
+
+        let total_tasks = cases.len() * 2; // 2 prompts per case
+        let semaphore = Arc::new(Semaphore::new(config.parallel));
+        let cost_tracker = self.cost_tracker.clone();
+        let model = config.model.clone();
+        
+        // Progress display
+        let progress = if !config.quiet {
+            Some(Arc::new(Progress::new(total_tasks, cost_tracker.clone())))
+        } else {
+            None
+        };
+
+        // Build tasks for parallel execution
+        let tasks: Vec<_> = cases
+            .iter()
+            .enumerate()
+            .map(|(idx, case)| {
+                let vars: HashMap<String, String> = case.vars.clone();
+                let rendered_a = template::render(&parsed_a, &vars);
+                let rendered_b = template::render(&parsed_b, &vars);
+                let provider = provider.clone();
+                let semaphore = semaphore.clone();
+                let request_config = request_config.clone();
+                let model = model.clone();
+                let cost_tracker = cost_tracker.clone();
+                let progress = progress.clone();
+                let description = case.description.clone();
+
+                async move {
+                    // Acquire semaphore permit for rate limiting
+                    let _permit = semaphore.acquire().await.unwrap();
+
+                    // Execute both prompts (could be parallelized further)
+                    let executor = Executor::with_config(ExecutorConfig::default())
+                        .with_cost_tracker(cost_tracker.clone());
+
+                    let response_a = executor
+                        .execute(provider.as_ref().as_ref(), &model, &rendered_a.text, &request_config)
+                        .await?;
+
+                    if let Some(ref p) = progress {
+                        p.tick();
+                    }
+
+                    let response_b = executor
+                        .execute(provider.as_ref().as_ref(), &model, &rendered_b.text, &request_config)
+                        .await?;
+
+                    if let Some(ref p) = progress {
+                        p.tick();
+                    }
+
+                    // Calculate costs
+                    let pricing = pricing::get_pricing(provider.name(), &model);
+                    let cost_a = pricing
+                        .as_ref()
+                        .map(|p| p.calculate(response_a.tokens_in, response_a.tokens_out))
+                        .unwrap_or(0.0);
+                    let cost_b = pricing
+                        .as_ref()
+                        .map(|p| p.calculate(response_b.tokens_in, response_b.tokens_out))
+                        .unwrap_or(0.0);
+
+                    Ok::<(usize, CompareResult), crate::error::Error>((idx, CompareResult {
+                        test_case: description,
+                        prompt_a: rendered_a.text,
+                        prompt_b: rendered_b.text,
+                        response_a: response_a.content,
+                        response_b: response_b.content,
+                        tokens_a: (response_a.tokens_in, response_a.tokens_out),
+                        tokens_b: (response_b.tokens_in, response_b.tokens_out),
+                        latency_a: response_a.latency,
+                        latency_b: response_b.latency,
+                        cost_a,
+                        cost_b,
+                    }))
+                }
+            })
+            .collect();
+
+        // Execute all tasks with parallelism
+        let mut indexed_results: Vec<(usize, CompareResult)> = stream::iter(tasks)
+            .buffer_unordered(config.parallel)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+
+        // Finish progress display
+        if let Some(ref p) = progress {
+            p.finish();
+        }
+
+        // Sort by original index to maintain order
+        indexed_results.sort_by_key(|(idx, _)| *idx);
+        let results: Vec<CompareResult> = indexed_results.into_iter().map(|(_, r)| r).collect();
 
         Ok(results)
     }

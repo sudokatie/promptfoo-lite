@@ -98,7 +98,7 @@ pub fn check_api_key(provider: &str) -> Result<String> {
 }
 
 /// Create a provider instance from a model string
-pub fn create_provider(model: &str) -> Result<Box<dyn super::Provider>> {
+pub fn create_provider(model: &str) -> Result<Box<dyn super::Provider + Send + Sync>> {
     let (provider_name, model_name) = resolve(model);
     
     match provider_name {

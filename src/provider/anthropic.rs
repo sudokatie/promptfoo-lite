@@ -1,6 +1,7 @@
 //! Anthropic provider implementation
 
 use async_trait::async_trait;
+use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -56,6 +57,8 @@ struct MessagesRequest {
     max_tokens: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f32>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stream: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -95,6 +98,34 @@ struct ApiError {
     message: String,
 }
 
+// Streaming response types
+#[derive(Deserialize)]
+struct StreamEvent {
+    #[serde(rename = "type")]
+    event_type: String,
+    message: Option<StreamMessage>,
+    delta: Option<StreamDelta>,
+    usage: Option<StreamUsage>,
+}
+
+#[derive(Deserialize)]
+struct StreamMessage {
+    usage: Option<StreamUsage>,
+}
+
+#[derive(Deserialize)]
+struct StreamDelta {
+    #[serde(rename = "type")]
+    delta_type: Option<String>,
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StreamUsage {
+    input_tokens: Option<u32>,
+    output_tokens: Option<u32>,
+}
+
 #[async_trait]
 impl Provider for AnthropicProvider {
     fn name(&self) -> &str {
@@ -112,6 +143,7 @@ impl Provider for AnthropicProvider {
             }],
             max_tokens: config.max_tokens,
             temperature: Some(config.temperature),
+            stream: config.stream,
         };
 
         let response = self
@@ -126,9 +158,9 @@ impl Provider for AnthropicProvider {
             .await?;
 
         let status = response.status();
-        let body = response.text().await?;
 
         if !status.is_success() {
+            let body = response.text().await?;
             let retryable = status.as_u16() == 429 || status.as_u16() >= 500;
             let message = match serde_json::from_str::<ErrorResponse>(&body) {
                 Ok(err) => format!("{}: {}", err.error.error_type, err.error.message),
@@ -141,24 +173,107 @@ impl Provider for AnthropicProvider {
             });
         }
 
-        let messages_response: MessagesResponse = serde_json::from_str(&body)?;
-        let latency = start.elapsed();
+        if config.stream {
+            // Handle streaming response
+            let mut content = String::new();
+            let mut tokens_in = 0u32;
+            let mut tokens_out = 0u32;
+            
+            let mut stream = response.bytes_stream();
+            let mut buffer = String::new();
+            
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk?;
+                buffer.push_str(&String::from_utf8_lossy(&chunk));
+                
+                // Process complete SSE lines
+                while let Some(idx) = buffer.find("\n\n") {
+                    let line = buffer[..idx].to_string();
+                    buffer = buffer[idx + 2..].to_string();
+                    
+                    // Parse SSE event and data lines
+                    let mut event_type = String::new();
+                    let mut data = String::new();
+                    
+                    for l in line.lines() {
+                        if let Some(ev) = l.strip_prefix("event: ") {
+                            event_type = ev.to_string();
+                        } else if let Some(d) = l.strip_prefix("data: ") {
+                            data = d.to_string();
+                        }
+                    }
+                    
+                    if !data.is_empty() {
+                        if let Ok(event) = serde_json::from_str::<StreamEvent>(&data) {
+                            match event_type.as_str() {
+                                "message_start" => {
+                                    if let Some(msg) = event.message {
+                                        if let Some(usage) = msg.usage {
+                                            if let Some(t) = usage.input_tokens {
+                                                tokens_in = t;
+                                            }
+                                        }
+                                    }
+                                }
+                                "content_block_delta" => {
+                                    if let Some(delta) = event.delta {
+                                        if let Some(text) = delta.text {
+                                            content.push_str(&text);
+                                        }
+                                    }
+                                }
+                                "message_delta" => {
+                                    if let Some(usage) = event.usage {
+                                        if let Some(t) = usage.output_tokens {
+                                            tokens_out = t;
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+            
+            let latency = start.elapsed();
+            
+            // Estimate tokens if not provided
+            if tokens_in == 0 {
+                tokens_in = (prompt.len() / 4) as u32;
+            }
+            if tokens_out == 0 {
+                tokens_out = (content.len() / 4) as u32;
+            }
+            
+            Ok(Response {
+                content,
+                tokens_in,
+                tokens_out,
+                latency,
+            })
+        } else {
+            // Non-streaming response
+            let body = response.text().await?;
+            let messages_response: MessagesResponse = serde_json::from_str(&body)?;
+            let latency = start.elapsed();
 
-        // Extract text from content blocks
-        let content = messages_response
-            .content
-            .iter()
-            .filter(|b| b.content_type == "text")
-            .filter_map(|b| b.text.clone())
-            .collect::<Vec<_>>()
-            .join("");
+            // Extract text from content blocks
+            let content = messages_response
+                .content
+                .iter()
+                .filter(|b| b.content_type == "text")
+                .filter_map(|b| b.text.clone())
+                .collect::<Vec<_>>()
+                .join("");
 
-        Ok(Response {
-            content,
-            tokens_in: messages_response.usage.input_tokens,
-            tokens_out: messages_response.usage.output_tokens,
-            latency,
-        })
+            Ok(Response {
+                content,
+                tokens_in: messages_response.usage.input_tokens,
+                tokens_out: messages_response.usage.output_tokens,
+                latency,
+            })
+        }
     }
 }
 
@@ -198,6 +313,7 @@ mod tests {
             }],
             max_tokens: 1024,
             temperature: Some(0.7),
+            stream: false,
         };
         let json = serde_json::to_string(&request).unwrap();
         assert!(json.contains("claude-3-haiku"));
@@ -256,6 +372,7 @@ mod tests {
             messages: vec![],
             max_tokens: 100,
             temperature: None,
+            stream: false,
         };
         let json = serde_json::to_string(&request).unwrap();
         assert!(!json.contains("temperature"));

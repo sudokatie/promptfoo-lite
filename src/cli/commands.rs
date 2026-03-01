@@ -1,6 +1,9 @@
 //! Command execution
 
 use std::fs;
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use super::args::{Args, Command, CompareArgs, OutputFormat};
 use crate::cases::loader as cases_loader;
@@ -18,6 +21,30 @@ pub async fn execute(args: Args) -> Result<()> {
     }
 }
 
+/// Load test cases from file path or stdin ("-")
+fn load_cases(cases_arg: &Option<String>) -> Result<Vec<crate::cases::types::TestCase>> {
+    match cases_arg {
+        Some(path) if path == "-" => {
+            let mut content = String::new();
+            std::io::stdin().read_to_string(&mut content).map_err(|e| Error::Input {
+                message: format!("Failed to read cases from stdin: {}", e),
+                path: None,
+                line: None,
+            })?;
+            cases_loader::load_content(&content)
+        }
+        Some(path) => {
+            let content = fs::read_to_string(path).map_err(|e| Error::Input {
+                message: format!("Failed to read cases file: {}", e),
+                path: Some(PathBuf::from(path)),
+                line: None,
+            })?;
+            cases_loader::load_content(&content)
+        }
+        None => Ok(vec![]),
+    }
+}
+
 async fn cmd_compare(args: CompareArgs) -> Result<()> {
     // Load prompts (get raw text, not parsed)
     let prompt_a = fs::read_to_string(&args.prompt_a).map_err(|e| Error::Input {
@@ -31,30 +58,23 @@ async fn cmd_compare(args: CompareArgs) -> Result<()> {
         line: None,
     })?;
 
-    // Load test cases
-    let test_cases = if let Some(ref cases_path) = args.cases {
-        let content = fs::read_to_string(cases_path).map_err(|e| Error::Input {
-            message: format!("Failed to read cases file: {}", e),
-            path: Some(cases_path.clone()),
-            line: None,
-        })?;
-        cases_loader::load_content(&content)?
-    } else {
+    // Load test cases (supports "-" for stdin)
+    let test_cases = if args.cases.is_some() {
+        load_cases(&args.cases)?
+    } else if !args.vars.is_empty() {
         // Create test cases from CLI vars if provided
-        if args.vars.is_empty() {
-            vec![]
-        } else {
-            vec![crate::cases::types::TestCase {
-                vars: args.vars.iter().cloned().collect(),
-                expected: None,
-                description: None,
-                metadata: Default::default(),
-            }]
-        }
+        vec![crate::cases::types::TestCase {
+            vars: args.vars.iter().cloned().collect(),
+            expected: None,
+            description: None,
+            metadata: Default::default(),
+        }]
+    } else {
+        vec![]
     };
 
     // Create provider
-    let provider = resolver::create_provider(&args.model)?;
+    let provider = Arc::new(resolver::create_provider(&args.model)?);
 
     // Configure comparison
     let config = CompareConfig {
@@ -63,12 +83,14 @@ async fn cmd_compare(args: CompareArgs) -> Result<()> {
         max_tokens: args.max_tokens,
         stream: !args.no_stream,
         show_color: !args.no_color,
+        parallel: args.parallel,
+        quiet: args.quiet,
     };
 
     // Run comparison
     let comparer = Comparer::new();
     let results = comparer
-        .compare(provider.as_ref(), &prompt_a, &prompt_b, &test_cases, &config)
+        .compare_parallel(provider, &prompt_a, &prompt_b, &test_cases, &config)
         .await?;
 
     // Get prompt names from file paths
@@ -252,17 +274,8 @@ async fn cmd_cost(args: super::args::CostArgs) -> Result<()> {
         line: None,
     })?;
 
-    // Load test cases if provided
-    let test_cases = if let Some(ref cases_path) = args.cases {
-        let content = fs::read_to_string(cases_path).map_err(|e| Error::Input {
-            message: format!("Failed to read cases file: {}", e),
-            path: Some(cases_path.clone()),
-            line: None,
-        })?;
-        cases_loader::load_content(&content)?
-    } else {
-        vec![]
-    };
+    // Load test cases if provided (supports "-" for stdin)
+    let test_cases = load_cases(&args.cases)?;
 
     // Parse prompt template
     let parsed = parser::parse(&prompt_content);

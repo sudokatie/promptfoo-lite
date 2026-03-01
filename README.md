@@ -69,18 +69,17 @@ pf compare prompt_a.txt prompt_b.txt [OPTIONS]
 Options:
   -m, --model <MODEL>       Model to use [default: gpt-4o-mini]
   -v, --var <key=value>     Variable substitution (repeatable)
-  -c, --cases <FILE>        Test cases (JSON or JSONL)
+  -c, --cases <FILE>        Test cases (JSON or JSONL), or "-" for stdin
   -n, --runs <N>            Runs per test case [default: 1]
   -o, --output <FORMAT>     Output format: text, json, md [default: text]
   -f, --file <PATH>         Write output to file
-  -j, --judge               Use LLM to score outputs
-  --judge-model <MODEL>     Model for judging [default: gpt-4o]
+  -j, --judge <MODEL>       Use LLM to score outputs (specify judge model)
   --judge-rubric <FILE>     Custom rubric file for judging
   --temperature <T>         Temperature [default: 0.7]
   --max-tokens <N>          Max output tokens [default: 1024]
   -p, --parallel <N>        Parallel requests [default: 2]
   -t, --timeout <SECS>      Request timeout [default: 60]
-  --no-stream               Disable streaming
+  --no-stream               Disable streaming (streaming enabled by default)
   --no-color                Disable colored output
   -q, --quiet               Suppress progress output
 ```
@@ -95,13 +94,13 @@ pf run prompt.txt [OPTIONS]
 Options:
   -m, --model <MODEL>       Model to use [default: gpt-4o-mini]
   -v, --var <key=value>     Variable substitution (repeatable)
-  -c, --cases <FILE>        Test cases (JSON or JSONL)
+  -c, --cases <FILE>        Test cases (JSON or JSONL), or "-" for stdin
   -o, --output <FORMAT>     Output format: text, json, md [default: text]
   -f, --file <PATH>         Write output to file
   --temperature <T>         Temperature [default: 0.7]
   --max-tokens <N>          Max output tokens [default: 1024]
   -t, --timeout <SECS>      Request timeout [default: 60]
-  --no-stream               Disable streaming
+  --no-stream               Disable streaming (streaming enabled by default)
 ```
 
 ### cost
@@ -171,6 +170,12 @@ Test cases can be JSON or JSONL format:
 ```jsonl
 {"vars": {"name": "Alice"}}
 {"vars": {"name": "Bob"}}
+```
+
+**From stdin:**
+```bash
+cat inputs.jsonl | pf compare a.txt b.txt --cases -
+echo '{"vars": {"name": "Test"}}' | pf run prompt.txt --cases -
 ```
 
 ## Output Formats
@@ -243,10 +248,10 @@ Pricing is embedded for common models. Unknown models show $0.00 (no pricing dat
 Let a model evaluate which response is better:
 
 ```bash
-pf compare a.txt b.txt --judge --judge-model gpt-4o
+pf compare a.txt b.txt --judge gpt-4o
 ```
 
-The judge scores on accuracy, completeness, clarity, and relevance.
+The judge scores on relevance, quality, and completeness. Custom rubrics are supported via `--judge-rubric`.
 
 ## Philosophy
 

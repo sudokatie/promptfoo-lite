@@ -45,9 +45,9 @@ pub struct CompareArgs {
     #[arg(short = 'v', long = "var", value_parser = parse_var)]
     pub vars: Vec<(String, String)>,
 
-    /// Test cases file (JSON or JSONL)
+    /// Test cases file (JSON or JSONL), or "-" for stdin
     #[arg(short, long)]
-    pub cases: Option<PathBuf>,
+    pub cases: Option<String>,
 
     /// Runs per test case
     #[arg(short = 'n', long, default_value = "1")]
@@ -61,13 +61,9 @@ pub struct CompareArgs {
     #[arg(short = 'f', long)]
     pub file: Option<PathBuf>,
 
-    /// Use LLM as judge to score outputs
+    /// Use LLM as judge to score outputs (specify model)
     #[arg(short = 'j', long)]
-    pub judge: bool,
-
-    /// Model to use for judging
-    #[arg(long, default_value = "gpt-4o")]
-    pub judge_model: String,
+    pub judge: Option<String>,
 
     /// Custom rubric file for judging
     #[arg(long)]
@@ -115,9 +111,9 @@ pub struct RunArgs {
     #[arg(short = 'v', long = "var", value_parser = parse_var)]
     pub vars: Vec<(String, String)>,
 
-    /// Test cases file (JSON or JSONL)
+    /// Test cases file (JSON or JSONL), or "-" for stdin
     #[arg(short, long)]
-    pub cases: Option<PathBuf>,
+    pub cases: Option<String>,
 
     /// Output format
     #[arg(short, long, default_value = "text")]
@@ -168,9 +164,9 @@ pub struct CostArgs {
     #[arg(short = 'v', long = "var", value_parser = parse_var)]
     pub vars: Vec<(String, String)>,
 
-    /// Test cases file
+    /// Test cases file (JSON or JSONL), or "-" for stdin
     #[arg(short, long)]
-    pub cases: Option<PathBuf>,
+    pub cases: Option<String>,
 
     /// Assumed max output tokens for estimation
     #[arg(long, default_value = "500")]
