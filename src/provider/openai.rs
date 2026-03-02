@@ -142,7 +142,7 @@ impl Provider for OpenAiProvider {
             .await?;
 
         let status = response.status();
-        
+
         if !status.is_success() {
             let body = response.text().await?;
             let retryable = status.as_u16() == 429 || status.as_u16() >= 500;
@@ -162,25 +162,25 @@ impl Provider for OpenAiProvider {
             let mut content = String::new();
             let mut tokens_in = 0u32;
             let mut tokens_out = 0u32;
-            
+
             let mut stream = response.bytes_stream();
             let mut buffer = String::new();
-            
+
             while let Some(chunk) = stream.next().await {
                 let chunk = chunk?;
                 buffer.push_str(&String::from_utf8_lossy(&chunk));
-                
+
                 // Process complete SSE lines
                 while let Some(idx) = buffer.find("\n\n") {
                     let line = buffer[..idx].to_string();
                     buffer = buffer[idx + 2..].to_string();
-                    
+
                     // Parse SSE data line
                     if let Some(data) = line.strip_prefix("data: ") {
                         if data.trim() == "[DONE]" {
                             continue;
                         }
-                        
+
                         if let Ok(stream_resp) = serde_json::from_str::<StreamResponse>(data) {
                             for choice in stream_resp.choices {
                                 if let Some(text) = choice.delta.content {
@@ -196,9 +196,9 @@ impl Provider for OpenAiProvider {
                     }
                 }
             }
-            
+
             let latency = start.elapsed();
-            
+
             // Estimate tokens if not provided in stream
             if tokens_in == 0 {
                 tokens_in = (prompt.len() / 4) as u32; // rough estimate
@@ -206,7 +206,7 @@ impl Provider for OpenAiProvider {
             if tokens_out == 0 {
                 tokens_out = (content.len() / 4) as u32; // rough estimate
             }
-            
+
             Ok(Response {
                 content,
                 tokens_in,
@@ -258,8 +258,11 @@ mod tests {
 
     #[test]
     fn test_api_url_custom() {
-        let provider =
-            OpenAiProvider::with_base_url("key".into(), "gpt-4o".into(), "http://localhost:8080".into());
+        let provider = OpenAiProvider::with_base_url(
+            "key".into(),
+            "gpt-4o".into(),
+            "http://localhost:8080".into(),
+        );
         assert_eq!(
             provider.api_url(),
             "http://localhost:8080/v1/chat/completions"
@@ -268,8 +271,11 @@ mod tests {
 
     #[test]
     fn test_api_url_custom_trailing_slash() {
-        let provider =
-            OpenAiProvider::with_base_url("key".into(), "gpt-4o".into(), "http://localhost:8080/".into());
+        let provider = OpenAiProvider::with_base_url(
+            "key".into(),
+            "gpt-4o".into(),
+            "http://localhost:8080/".into(),
+        );
         assert_eq!(
             provider.api_url(),
             "http://localhost:8080/v1/chat/completions"

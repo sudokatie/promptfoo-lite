@@ -211,7 +211,10 @@ fn default_timeout() -> u64 {
 fn parse_var(s: &str) -> Result<(String, String), String> {
     let parts: Vec<&str> = s.splitn(2, '=').collect();
     if parts.len() != 2 {
-        return Err(format!("Invalid variable format '{}', expected key=value", s));
+        return Err(format!(
+            "Invalid variable format '{}', expected key=value",
+            s
+        ));
     }
     Ok((parts[0].to_string(), parts[1].to_string()))
 }
@@ -248,9 +251,9 @@ mod tests {
     #[test]
     fn test_compare_with_vars() {
         let args = Args::try_parse_from([
-            "pf", "compare", "p1.txt", "p2.txt",
-            "-v", "a=1", "-v", "b=2"
-        ]).unwrap();
+            "pf", "compare", "p1.txt", "p2.txt", "-v", "a=1", "-v", "b=2",
+        ])
+        .unwrap();
         if let Command::Compare(c) = args.command {
             assert_eq!(c.vars.len(), 2);
             assert_eq!(c.vars[0], ("a".into(), "1".into()));

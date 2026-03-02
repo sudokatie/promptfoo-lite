@@ -15,7 +15,7 @@ pub struct RenderResult {
 }
 
 /// Render a parsed prompt with the given variables
-/// 
+///
 /// Variable resolution order (highest to lowest priority):
 /// 1. Explicit vars passed in
 /// 2. Environment variables with PROMPTFOO_VAR_ prefix
@@ -23,23 +23,25 @@ pub fn render(prompt: &ParsedPrompt, vars: &HashMap<String, String>) -> RenderRe
     let re = Regex::new(r"\{\{(\w+)\}\}").unwrap();
     let mut missing = Vec::new();
 
-    let text = re.replace_all(&prompt.raw, |caps: &regex::Captures| {
-        let var_name = &caps[1];
-        // Check explicit vars first
-        if let Some(value) = vars.get(var_name) {
-            return value.clone();
-        }
-        // Check environment variables with PROMPTFOO_VAR_ prefix
-        let env_key = format!("PROMPTFOO_VAR_{}", var_name.to_uppercase());
-        if let Ok(value) = std::env::var(&env_key) {
-            return value;
-        }
-        // Not found - add to missing and return empty string
-        if !missing.contains(&var_name.to_string()) {
-            missing.push(var_name.to_string());
-        }
-        String::new()
-    }).to_string();
+    let text = re
+        .replace_all(&prompt.raw, |caps: &regex::Captures| {
+            let var_name = &caps[1];
+            // Check explicit vars first
+            if let Some(value) = vars.get(var_name) {
+                return value.clone();
+            }
+            // Check environment variables with PROMPTFOO_VAR_ prefix
+            let env_key = format!("PROMPTFOO_VAR_{}", var_name.to_uppercase());
+            if let Ok(value) = std::env::var(&env_key) {
+                return value;
+            }
+            // Not found - add to missing and return empty string
+            if !missing.contains(&var_name.to_string()) {
+                missing.push(var_name.to_string());
+            }
+            String::new()
+        })
+        .to_string();
 
     RenderResult { text, missing }
 }
@@ -52,7 +54,8 @@ pub fn render_string(text: &str, vars: &HashMap<String, String>) -> RenderResult
 
 /// Check if all required variables are provided
 pub fn validate_vars(prompt: &ParsedPrompt, vars: &HashMap<String, String>) -> Vec<String> {
-    prompt.variables
+    prompt
+        .variables
         .iter()
         .filter(|v| !vars.contains_key(*v))
         .cloned()
@@ -121,10 +124,7 @@ mod tests {
     #[test]
     fn test_validate_vars_all_present() {
         let prompt = parse("{{a}} {{b}}");
-        let vars = HashMap::from([
-            ("a".into(), "1".into()),
-            ("b".into(), "2".into()),
-        ]);
+        let vars = HashMap::from([("a".into(), "1".into()), ("b".into(), "2".into())]);
         let missing = validate_vars(&prompt, &vars);
         assert!(missing.is_empty());
     }

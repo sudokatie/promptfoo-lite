@@ -178,23 +178,23 @@ impl Provider for AnthropicProvider {
             let mut content = String::new();
             let mut tokens_in = 0u32;
             let mut tokens_out = 0u32;
-            
+
             let mut stream = response.bytes_stream();
             let mut buffer = String::new();
-            
+
             while let Some(chunk) = stream.next().await {
                 let chunk = chunk?;
                 buffer.push_str(&String::from_utf8_lossy(&chunk));
-                
+
                 // Process complete SSE lines
                 while let Some(idx) = buffer.find("\n\n") {
                     let line = buffer[..idx].to_string();
                     buffer = buffer[idx + 2..].to_string();
-                    
+
                     // Parse SSE event and data lines
                     let mut event_type = String::new();
                     let mut data = String::new();
-                    
+
                     for l in line.lines() {
                         if let Some(ev) = l.strip_prefix("event: ") {
                             event_type = ev.to_string();
@@ -202,7 +202,7 @@ impl Provider for AnthropicProvider {
                             data = d.to_string();
                         }
                     }
-                    
+
                     if !data.is_empty() {
                         if let Ok(event) = serde_json::from_str::<StreamEvent>(&data) {
                             match event_type.as_str() {
@@ -235,9 +235,9 @@ impl Provider for AnthropicProvider {
                     }
                 }
             }
-            
+
             let latency = start.elapsed();
-            
+
             // Estimate tokens if not provided
             if tokens_in == 0 {
                 tokens_in = (prompt.len() / 4) as u32;
@@ -245,7 +245,7 @@ impl Provider for AnthropicProvider {
             if tokens_out == 0 {
                 tokens_out = (content.len() / 4) as u32;
             }
-            
+
             Ok(Response {
                 content,
                 tokens_in,

@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use crate::error::{Error, Result};
 use super::types::TestCase;
+use crate::error::{Error, Result};
 
 /// Detected format of test case input
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,33 +26,31 @@ pub fn detect_format(content: &str) -> Format {
 
 /// Load test cases from JSON array format
 pub fn load_json(content: &str) -> Result<Vec<TestCase>> {
-    serde_json::from_str(content)
-        .map_err(|e| Error::Input {
-            message: format!("Failed to parse JSON: {}", e),
-            path: None,
-            line: None,
-        })
+    serde_json::from_str(content).map_err(|e| Error::Input {
+        message: format!("Failed to parse JSON: {}", e),
+        path: None,
+        line: None,
+    })
 }
 
 /// Load test cases from JSONL format (one JSON object per line)
 pub fn load_jsonl(content: &str) -> Result<Vec<TestCase>> {
     let mut cases = Vec::new();
-    
+
     for (line_num, line) in content.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() {
             continue;
         }
-        
-        let case: TestCase = serde_json::from_str(line)
-            .map_err(|e| Error::Input {
-                message: format!("Failed to parse JSONL: {}", e),
-                path: None,
-                line: Some(line_num + 1),
-            })?;
+
+        let case: TestCase = serde_json::from_str(line).map_err(|e| Error::Input {
+            message: format!("Failed to parse JSONL: {}", e),
+            path: None,
+            line: Some(line_num + 1),
+        })?;
         cases.push(case);
     }
-    
+
     Ok(cases)
 }
 
@@ -67,13 +65,12 @@ pub fn load_content(content: &str) -> Result<Vec<TestCase>> {
 /// Load test cases from a file
 pub fn load_file<P: AsRef<Path>>(path: P) -> Result<Vec<TestCase>> {
     let path = path.as_ref();
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| Error::Input {
-            message: format!("Failed to read test cases file: {}", e),
-            path: Some(path.to_path_buf()),
-            line: None,
-        })?;
-    
+    let content = std::fs::read_to_string(path).map_err(|e| Error::Input {
+        message: format!("Failed to read test cases file: {}", e),
+        path: Some(path.to_path_buf()),
+        line: None,
+    })?;
+
     load_content(&content)
 }
 

@@ -61,7 +61,10 @@ fn test_full_json_output() {
     // Parse and verify structure
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed["total_runs"], 2);
-    assert!(parsed["prompt_a"]["name"].as_str().unwrap().contains("prompt_a"));
+    assert!(parsed["prompt_a"]["name"]
+        .as_str()
+        .unwrap()
+        .contains("prompt_a"));
     assert!(parsed["results"].as_array().unwrap().len() == 2);
 }
 

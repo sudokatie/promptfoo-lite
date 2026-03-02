@@ -11,7 +11,9 @@ use crate::cases::types::TestCase;
 use crate::cost::pricing;
 use crate::cost::tracker::CostTracker;
 use crate::error::Result;
-use crate::output::json::{JsonComparisonResult, JsonFormatter, JsonSummary, PromptResult, SummaryStats};
+use crate::output::json::{
+    JsonComparisonResult, JsonFormatter, JsonSummary, PromptResult, SummaryStats,
+};
 use crate::output::markdown::{MarkdownComparison, MarkdownFormatter, MarkdownSummary, PromptData};
 use crate::output::progress::Progress;
 use crate::output::text::{ComparisonRow, ComparisonSummary, TextConfig, TextFormatter};
@@ -76,7 +78,7 @@ impl Comparer {
         let cost_tracker = Arc::new(CostTracker::new());
         let executor = Executor::with_config(ExecutorConfig::default())
             .with_cost_tracker(cost_tracker.clone());
-        
+
         Self {
             executor,
             cost_tracker,
@@ -189,7 +191,7 @@ impl Comparer {
         let semaphore = Arc::new(Semaphore::new(config.parallel));
         let cost_tracker = self.cost_tracker.clone();
         let model = config.model.clone();
-        
+
         // Progress display
         let progress = if !config.quiet {
             Some(Arc::new(Progress::new(total_tasks, cost_tracker.clone())))
@@ -222,7 +224,12 @@ impl Comparer {
                         .with_cost_tracker(cost_tracker.clone());
 
                     let response_a = executor
-                        .execute(provider.as_ref().as_ref(), &model, &rendered_a.text, &request_config)
+                        .execute(
+                            provider.as_ref().as_ref(),
+                            &model,
+                            &rendered_a.text,
+                            &request_config,
+                        )
                         .await?;
 
                     if let Some(ref p) = progress {
@@ -230,7 +237,12 @@ impl Comparer {
                     }
 
                     let response_b = executor
-                        .execute(provider.as_ref().as_ref(), &model, &rendered_b.text, &request_config)
+                        .execute(
+                            provider.as_ref().as_ref(),
+                            &model,
+                            &rendered_b.text,
+                            &request_config,
+                        )
                         .await?;
 
                     if let Some(ref p) = progress {
@@ -248,20 +260,23 @@ impl Comparer {
                         .map(|p| p.calculate(response_b.tokens_in, response_b.tokens_out))
                         .unwrap_or(0.0);
 
-                    Ok::<(usize, CompareResult), crate::error::Error>((idx, CompareResult {
-                        test_case: description,
-                        prompt_a: rendered_a.text,
-                        prompt_b: rendered_b.text,
-                        response_a: response_a.content,
-                        response_b: response_b.content,
-                        tokens_a: (response_a.tokens_in, response_a.tokens_out),
-                        tokens_b: (response_b.tokens_in, response_b.tokens_out),
-                        latency_a: response_a.latency,
-                        latency_b: response_b.latency,
-                        cost_a,
-                        cost_b,
-                        judge_score: None,
-                    }))
+                    Ok::<(usize, CompareResult), crate::error::Error>((
+                        idx,
+                        CompareResult {
+                            test_case: description,
+                            prompt_a: rendered_a.text,
+                            prompt_b: rendered_b.text,
+                            response_a: response_a.content,
+                            response_b: response_b.content,
+                            tokens_a: (response_a.tokens_in, response_a.tokens_out),
+                            tokens_b: (response_b.tokens_in, response_b.tokens_out),
+                            latency_a: response_a.latency,
+                            latency_b: response_b.latency,
+                            cost_a,
+                            cost_b,
+                            judge_score: None,
+                        },
+                    ))
                 }
             })
             .collect();
@@ -369,8 +384,14 @@ pub fn format_json(
         })
         .collect();
 
-    let (total_cost_a, total_cost_b, total_latency_a, total_latency_b, total_tokens_a, total_tokens_b) =
-        aggregate_results(results);
+    let (
+        total_cost_a,
+        total_cost_b,
+        total_latency_a,
+        total_latency_b,
+        total_tokens_a,
+        total_tokens_b,
+    ) = aggregate_results(results);
 
     let summary = JsonSummary {
         total_runs: results.len(),
@@ -399,7 +420,9 @@ pub fn format_json(
         results: json_results,
     };
 
-    formatter.format_results(&summary).map_err(crate::error::Error::Json)
+    formatter
+        .format_results(&summary)
+        .map_err(crate::error::Error::Json)
 }
 
 /// Format comparison results as markdown
@@ -434,8 +457,14 @@ pub fn format_markdown(
         })
         .collect();
 
-    let (total_cost_a, total_cost_b, total_latency_a, total_latency_b, total_tokens_a, total_tokens_b) =
-        aggregate_results(results);
+    let (
+        total_cost_a,
+        total_cost_b,
+        total_latency_a,
+        total_latency_b,
+        total_tokens_a,
+        total_tokens_b,
+    ) = aggregate_results(results);
 
     let summary = MarkdownSummary {
         title: "Prompt Comparison Report".to_string(),
@@ -462,9 +491,19 @@ pub fn format_markdown(
     formatter.format_report(&summary, &comparisons)
 }
 
-fn build_summary(results: &[CompareResult], prompt_a_name: &str, prompt_b_name: &str) -> ComparisonSummary {
-    let (total_cost_a, total_cost_b, total_latency_a, total_latency_b, total_tokens_a, total_tokens_b) =
-        aggregate_results(results);
+fn build_summary(
+    results: &[CompareResult],
+    prompt_a_name: &str,
+    prompt_b_name: &str,
+) -> ComparisonSummary {
+    let (
+        total_cost_a,
+        total_cost_b,
+        total_latency_a,
+        total_latency_b,
+        total_tokens_a,
+        total_tokens_b,
+    ) = aggregate_results(results);
 
     ComparisonSummary {
         total_runs: results.len(),
@@ -508,7 +547,14 @@ fn aggregate_results(
         total_tokens_b.1 += r.tokens_b.1;
     }
 
-    (total_cost_a, total_cost_b, total_latency_a, total_latency_b, total_tokens_a, total_tokens_b)
+    (
+        total_cost_a,
+        total_cost_b,
+        total_latency_a,
+        total_latency_b,
+        total_tokens_a,
+        total_tokens_b,
+    )
 }
 
 #[cfg(test)]

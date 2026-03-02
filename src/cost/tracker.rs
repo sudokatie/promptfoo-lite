@@ -30,14 +30,18 @@ impl CostTracker {
 
     /// Add a response to the tracker
     pub fn add(&self, response: &Response, pricing: &Pricing) {
-        self.total_input_tokens.fetch_add(response.tokens_in, Ordering::Relaxed);
-        self.total_output_tokens.fetch_add(response.tokens_out, Ordering::Relaxed);
+        self.total_input_tokens
+            .fetch_add(response.tokens_in, Ordering::Relaxed);
+        self.total_output_tokens
+            .fetch_add(response.tokens_out, Ordering::Relaxed);
         self.total_requests.fetch_add(1, Ordering::Relaxed);
-        self.total_latency_ms.fetch_add(response.latency.as_millis() as u64, Ordering::Relaxed);
-        
+        self.total_latency_ms
+            .fetch_add(response.latency.as_millis() as u64, Ordering::Relaxed);
+
         let cost = Self::cost_for_response(response, pricing);
         let cost_micros = (cost * 1_000_000.0) as u64;
-        self.total_cost_micros.fetch_add(cost_micros, Ordering::Relaxed);
+        self.total_cost_micros
+            .fetch_add(cost_micros, Ordering::Relaxed);
     }
 
     /// Calculate cost for a single response
@@ -118,17 +122,17 @@ mod tests {
     fn test_tracker_accumulates() {
         let tracker = CostTracker::new();
         let pricing = pricing::get_pricing("openai", "gpt-4o-mini").unwrap();
-        
+
         let response = Response {
             content: "test".into(),
             tokens_in: 100,
             tokens_out: 50,
             latency: Duration::from_millis(500),
         };
-        
+
         tracker.add(&response, &pricing);
         tracker.add(&response, &pricing);
-        
+
         let summary = tracker.summary();
         assert_eq!(summary.requests, 2);
         assert_eq!(summary.input_tokens, 200);
@@ -145,7 +149,7 @@ mod tests {
             tokens_out: 1_000_000,
             latency: Duration::from_secs(1),
         };
-        
+
         let cost = CostTracker::cost_for_response(&response, &pricing);
         // 1M input * $0.15/M + 1M output * $0.60/M = $0.75
         assert!((cost - 0.75).abs() < 0.001);
@@ -155,17 +159,17 @@ mod tests {
     fn test_reset() {
         let tracker = CostTracker::new();
         let pricing = pricing::get_pricing("openai", "gpt-4o-mini").unwrap();
-        
+
         let response = Response {
             content: "test".into(),
             tokens_in: 100,
             tokens_out: 50,
             latency: Duration::from_millis(500),
         };
-        
+
         tracker.add(&response, &pricing);
         assert!(tracker.summary().requests > 0);
-        
+
         tracker.reset();
         assert_eq!(tracker.summary().requests, 0);
     }
@@ -174,21 +178,27 @@ mod tests {
     fn test_avg_latency() {
         let tracker = CostTracker::new();
         let pricing = pricing::get_pricing("openai", "gpt-4o-mini").unwrap();
-        
-        tracker.add(&Response {
-            content: String::new(),
-            tokens_in: 10,
-            tokens_out: 10,
-            latency: Duration::from_millis(100),
-        }, &pricing);
-        
-        tracker.add(&Response {
-            content: String::new(),
-            tokens_in: 10,
-            tokens_out: 10,
-            latency: Duration::from_millis(300),
-        }, &pricing);
-        
+
+        tracker.add(
+            &Response {
+                content: String::new(),
+                tokens_in: 10,
+                tokens_out: 10,
+                latency: Duration::from_millis(100),
+            },
+            &pricing,
+        );
+
+        tracker.add(
+            &Response {
+                content: String::new(),
+                tokens_in: 10,
+                tokens_out: 10,
+                latency: Duration::from_millis(300),
+            },
+            &pricing,
+        );
+
         let summary = tracker.summary();
         assert_eq!(summary.avg_latency(), Duration::from_millis(200));
     }
@@ -209,30 +219,33 @@ mod tests {
     fn test_thread_safety() {
         use std::sync::Arc;
         use std::thread;
-        
+
         let tracker = Arc::new(CostTracker::new());
         let pricing = pricing::get_pricing("openai", "gpt-4o-mini").unwrap();
-        
+
         let mut handles = vec![];
         for _ in 0..10 {
             let tracker = Arc::clone(&tracker);
             let handle = thread::spawn(move || {
                 for _ in 0..100 {
-                    tracker.add(&Response {
-                        content: String::new(),
-                        tokens_in: 1,
-                        tokens_out: 1,
-                        latency: Duration::from_millis(1),
-                    }, &pricing);
+                    tracker.add(
+                        &Response {
+                            content: String::new(),
+                            tokens_in: 1,
+                            tokens_out: 1,
+                            latency: Duration::from_millis(1),
+                        },
+                        &pricing,
+                    );
                 }
             });
             handles.push(handle);
         }
-        
+
         for handle in handles {
             handle.join().unwrap();
         }
-        
+
         let summary = tracker.summary();
         assert_eq!(summary.requests, 1000);
     }

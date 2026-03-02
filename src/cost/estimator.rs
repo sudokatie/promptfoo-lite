@@ -40,12 +40,7 @@ impl Estimator {
     }
 
     /// Estimate cost for a prompt
-    pub fn estimate(
-        &self,
-        prompt: &str,
-        model: &str,
-        max_output_tokens: u32,
-    ) -> CostEstimate {
+    pub fn estimate(&self, prompt: &str, model: &str, max_output_tokens: u32) -> CostEstimate {
         let input_tokens = self.count_tokens(prompt);
         let pricing = pricing::get_pricing_for_model(model);
 
@@ -145,7 +140,8 @@ mod tests {
     fn test_count_tokens_longer() {
         let estimator = Estimator::new();
         let short = estimator.count_tokens("Hi");
-        let long = estimator.count_tokens("This is a much longer piece of text that should have more tokens.");
+        let long = estimator
+            .count_tokens("This is a much longer piece of text that should have more tokens.");
         assert!(long > short);
     }
 
@@ -153,7 +149,7 @@ mod tests {
     fn test_estimate_with_pricing() {
         let estimator = Estimator::new();
         let estimate = estimator.estimate("Hello, how are you?", "gpt-4o-mini", 100);
-        
+
         assert!(estimate.input_tokens > 0);
         assert_eq!(estimate.estimated_output_tokens, 100);
         assert!(estimate.min_cost >= 0.0);
@@ -165,8 +161,9 @@ mod tests {
     fn test_estimate_unknown_model() {
         let estimator = Estimator::new();
         // Use a model name that won't match any patterns
-        let estimate = estimator.estimate("Test prompt", "totally-fake-nonexistent-model-12345", 50);
-        
+        let estimate =
+            estimator.estimate("Test prompt", "totally-fake-nonexistent-model-12345", 50);
+
         assert!(estimate.input_tokens > 0);
         // May or may not have pricing depending on fallback behavior
         // Just check that we get a valid estimate
@@ -182,9 +179,9 @@ mod tests {
             "Second prompt".to_string(),
             "Third prompt".to_string(),
         ];
-        
+
         let batch = estimator.estimate_batch(&prompts, "gpt-4o-mini", 100);
-        
+
         assert_eq!(batch.count, 3);
         assert_eq!(batch.estimates.len(), 3);
         assert!(batch.total_input_tokens > 0);
@@ -195,7 +192,7 @@ mod tests {
     fn test_estimate_batch_empty() {
         let estimator = Estimator::new();
         let batch = estimator.estimate_batch(&[], "gpt-4o-mini", 100);
-        
+
         assert_eq!(batch.count, 0);
         assert_eq!(batch.total_input_tokens, 0);
     }

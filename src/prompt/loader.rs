@@ -3,32 +3,32 @@
 use std::io::{self, Read};
 use std::path::Path;
 
-use crate::error::{Error, Result};
 use super::parser::{parse, ParsedPrompt};
+use crate::error::{Error, Result};
 
 /// Load a prompt from a file path
 pub fn load_file<P: AsRef<Path>>(path: P) -> Result<ParsedPrompt> {
     let path = path.as_ref();
-    let content = std::fs::read_to_string(path)
-        .map_err(|e| Error::Input {
-            message: format!("Failed to read prompt file: {}", e),
-            path: Some(path.to_path_buf()),
-            line: None,
-        })?;
-    
+    let content = std::fs::read_to_string(path).map_err(|e| Error::Input {
+        message: format!("Failed to read prompt file: {}", e),
+        path: Some(path.to_path_buf()),
+        line: None,
+    })?;
+
     Ok(parse(&content))
 }
 
 /// Load a prompt from stdin
 pub fn load_stdin() -> Result<ParsedPrompt> {
     let mut content = String::new();
-    io::stdin().read_to_string(&mut content)
+    io::stdin()
+        .read_to_string(&mut content)
         .map_err(|e| Error::Input {
             message: format!("Failed to read from stdin: {}", e),
             path: None,
             line: None,
         })?;
-    
+
     Ok(parse(&content))
 }
 
@@ -64,7 +64,7 @@ mod tests {
         // Double braces to escape in format string: {{{{ becomes {{
         file.write_all(b"Hello {{name}}!").unwrap();
         file.flush().unwrap();
-        
+
         let prompt = load_file(file.path()).unwrap();
         assert!(prompt.raw.contains("Hello"));
         assert_eq!(prompt.variables, vec!["name"]);
@@ -94,7 +94,7 @@ mod tests {
     fn test_load_from_file() {
         let mut file = NamedTempFile::new().unwrap();
         writeln!(file, "Prompt content").unwrap();
-        
+
         let prompt = load(file.path()).unwrap();
         assert!(prompt.raw.contains("Prompt content"));
     }

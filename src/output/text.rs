@@ -123,7 +123,10 @@ impl TextFormatter {
             output.push('\n');
             let metrics_a = self.format_metrics(row.tokens_a, row.latency_a, row.cost_a);
             let metrics_b = self.format_metrics(row.tokens_b, row.latency_b, row.cost_b);
-            output.push_str(&format!("{:<width$}{sep}{:<width$}\n", metrics_a, metrics_b));
+            output.push_str(&format!(
+                "{:<width$}{sep}{:<width$}\n",
+                metrics_a, metrics_b
+            ));
         }
 
         // Judge score row if present
@@ -185,14 +188,8 @@ impl TextFormatter {
         output.push_str(&format!(
             "{:<20} {:>15} {:>15}\n",
             "Total Tokens",
-            format!(
-                "{}/{}",
-                summary.total_tokens_a.0, summary.total_tokens_a.1
-            ),
-            format!(
-                "{}/{}",
-                summary.total_tokens_b.0, summary.total_tokens_b.1
-            )
+            format!("{}/{}", summary.total_tokens_a.0, summary.total_tokens_a.1),
+            format!("{}/{}", summary.total_tokens_b.0, summary.total_tokens_b.1)
         ));
 
         // Winner indicator
@@ -227,17 +224,17 @@ impl TextFormatter {
 
     fn format_metrics(&self, tokens: (u32, u32), latency: Duration, cost: f64) -> String {
         let mut parts = vec![];
-        
+
         parts.push(format!("{}in/{}out tokens", tokens.0, tokens.1));
-        
+
         if self.config.show_latency {
             parts.push(format_duration(latency));
         }
-        
+
         if self.config.show_cost {
             parts.push(format_cost(cost));
         }
-        
+
         parts.join(" | ")
     }
 
@@ -293,15 +290,15 @@ pub fn format_duration(duration: Duration) -> String {
 /// Wrap text to a maximum width
 fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    
+
     for paragraph in text.lines() {
         if paragraph.is_empty() {
             lines.push(String::new());
             continue;
         }
-        
+
         let mut current_line = String::new();
-        
+
         for word in paragraph.split_whitespace() {
             if current_line.is_empty() {
                 if word.len() > max_width {
@@ -320,16 +317,16 @@ fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
                 current_line = word.to_string();
             }
         }
-        
+
         if !current_line.is_empty() {
             lines.push(current_line);
         }
     }
-    
+
     if lines.is_empty() {
         lines.push(String::new());
     }
-    
+
     lines
 }
 
@@ -340,7 +337,7 @@ mod tests {
     #[test]
     fn test_format_cost_small() {
         assert_eq!(format_cost(0.000001), "$0.000001");
-        assert_eq!(format_cost(0.0001), "$0.000100");  // 6 decimal places for tiny values
+        assert_eq!(format_cost(0.0001), "$0.000100"); // 6 decimal places for tiny values
     }
 
     #[test]

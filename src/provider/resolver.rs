@@ -3,7 +3,7 @@
 use crate::error::{Error, Result};
 
 /// Parse a model string into provider and model name
-/// 
+///
 /// Accepts formats:
 /// - "gpt-4o" -> (None, "gpt-4o")
 /// - "openai/gpt-4o" -> (Some("openai"), "gpt-4o")
@@ -19,9 +19,9 @@ pub fn parse_model_string(model: &str) -> (Option<&str>, &str) {
 /// Infer the provider from a model name
 pub fn infer_provider(model: &str) -> &'static str {
     let model_lower = model.to_lowercase();
-    
+
     // OpenAI models
-    if model_lower.starts_with("gpt-") 
+    if model_lower.starts_with("gpt-")
         || model_lower.starts_with("o1-")
         || model_lower.starts_with("o3-")
         || model_lower.contains("davinci")
@@ -31,22 +31,22 @@ pub fn infer_provider(model: &str) -> &'static str {
     {
         return "openai";
     }
-    
+
     // Anthropic models
     if model_lower.starts_with("claude") {
         return "anthropic";
     }
-    
+
     // Google models
     if model_lower.starts_with("gemini") || model_lower.starts_with("palm") {
         return "google";
     }
-    
+
     // Mistral models
     if model_lower.starts_with("mistral") || model_lower.starts_with("mixtral") {
         return "mistral";
     }
-    
+
     // Default to ollama for unknown models (assume local)
     "ollama"
 }
@@ -54,7 +54,7 @@ pub fn infer_provider(model: &str) -> &'static str {
 /// Resolve provider and model from a model string
 pub fn resolve(model: &str) -> (&'static str, &str) {
     let (explicit_provider, model_name) = parse_model_string(model);
-    
+
     let provider = match explicit_provider {
         Some(p) => match p.to_lowercase().as_str() {
             "openai" => "openai",
@@ -67,7 +67,7 @@ pub fn resolve(model: &str) -> (&'static str, &str) {
         },
         None => infer_provider(model_name),
     };
-    
+
     (provider, model_name)
 }
 
@@ -100,26 +100,37 @@ pub fn check_api_key(provider: &str) -> Result<String> {
 /// Create a provider instance from a model string
 pub fn create_provider(model: &str) -> Result<Box<dyn super::Provider + Send + Sync>> {
     let (provider_name, model_name) = resolve(model);
-    
+
     match provider_name {
         "openai" => {
             let api_key = check_api_key("openai")?;
-            Ok(Box::new(super::openai::OpenAiProvider::new(api_key, model_name.to_string())))
+            Ok(Box::new(super::openai::OpenAiProvider::new(
+                api_key,
+                model_name.to_string(),
+            )))
         }
         "anthropic" => {
             let api_key = check_api_key("anthropic")?;
-            Ok(Box::new(super::anthropic::AnthropicProvider::new(api_key, model_name.to_string())))
+            Ok(Box::new(super::anthropic::AnthropicProvider::new(
+                api_key,
+                model_name.to_string(),
+            )))
         }
         "openrouter" => {
             let api_key = check_api_key("openrouter")?;
-            Ok(Box::new(super::openrouter::OpenRouterProvider::new(api_key, model_name.to_string())))
+            Ok(Box::new(super::openrouter::OpenRouterProvider::new(
+                api_key,
+                model_name.to_string(),
+            )))
         }
-        "ollama" => {
-            Ok(Box::new(super::ollama::OllamaProvider::new(model_name.to_string())))
-        }
+        "ollama" => Ok(Box::new(super::ollama::OllamaProvider::new(
+            model_name.to_string(),
+        ))),
         _ => {
             // Default to ollama for unknown providers
-            Ok(Box::new(super::ollama::OllamaProvider::new(model_name.to_string())))
+            Ok(Box::new(super::ollama::OllamaProvider::new(
+                model_name.to_string(),
+            )))
         }
     }
 }

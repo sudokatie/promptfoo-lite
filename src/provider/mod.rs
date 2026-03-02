@@ -1,14 +1,14 @@
 //! Model providers (OpenAI, Anthropic, Ollama, etc.)
 
-pub mod openai;
 pub mod anthropic;
 pub mod ollama;
+pub mod openai;
 pub mod openrouter;
 pub mod resolver;
 
-use async_trait::async_trait;
 use crate::error::Result;
-use crate::types::{Response, RequestConfig};
+use crate::types::{RequestConfig, Response};
+use async_trait::async_trait;
 
 /// Trait for model providers
 #[async_trait]

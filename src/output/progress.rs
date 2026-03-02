@@ -27,7 +27,7 @@ impl Progress {
     pub fn tick(&self) {
         let completed = self.completed.fetch_add(1, Ordering::SeqCst) + 1;
         let summary = self.cost_tracker.summary();
-        
+
         // Format running cost
         let cost_str = if summary.total_cost_usd < 0.01 {
             format!("${:.4}", summary.total_cost_usd)
@@ -36,7 +36,10 @@ impl Progress {
         };
 
         // Print progress with carriage return to overwrite
-        eprint!("\rRunning... {}/{} [{}]    ", completed, self.total, cost_str);
+        eprint!(
+            "\rRunning... {}/{} [{}]    ",
+            completed, self.total, cost_str
+        );
         let _ = io::stderr().flush();
     }
 
@@ -48,7 +51,10 @@ impl Progress {
         } else {
             format!("${:.2}", summary.total_cost_usd)
         };
-        eprintln!("\rCompleted {}/{} [{}]      ", self.total, self.total, cost_str);
+        eprintln!(
+            "\rCompleted {}/{} [{}]      ",
+            self.total, self.total, cost_str
+        );
     }
 }
 

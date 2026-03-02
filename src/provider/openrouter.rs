@@ -1,6 +1,7 @@
 //! OpenRouter provider implementation
 
 use async_trait::async_trait;
+use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -54,6 +55,8 @@ struct ChatRequest {
     messages: Vec<Message>,
     temperature: f32,
     max_tokens: u32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stream: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -91,6 +94,23 @@ struct ApiError {
     error_type: Option<String>,
 }
 
+/// Streaming response chunk (OpenAI-compatible SSE format)
+#[derive(Deserialize)]
+struct StreamChunk {
+    choices: Vec<StreamChoice>,
+    usage: Option<Usage>,
+}
+
+#[derive(Deserialize)]
+struct StreamChoice {
+    delta: Option<Delta>,
+}
+
+#[derive(Deserialize)]
+struct Delta {
+    content: Option<String>,
+}
+
 #[async_trait]
 impl Provider for OpenRouterProvider {
     fn name(&self) -> &str {
@@ -108,6 +128,7 @@ impl Provider for OpenRouterProvider {
             }],
             temperature: config.temperature,
             max_tokens: config.max_tokens,
+            stream: config.stream,
         };
 
         let response = self
@@ -115,7 +136,10 @@ impl Provider for OpenRouterProvider {
             .post(self.api_url())
             .header("Authorization", format!("Bearer {}", self.api_key))
             .header("Content-Type", "application/json")
-            .header("HTTP-Referer", "https://github.com/sudokatie/promptfoo-lite")
+            .header(
+                "HTTP-Referer",
+                "https://github.com/sudokatie/promptfoo-lite",
+            )
             .header("X-Title", "promptfoo-lite")
             .timeout(config.timeout)
             .json(&request)
@@ -123,9 +147,9 @@ impl Provider for OpenRouterProvider {
             .await?;
 
         let status = response.status();
-        let body = response.text().await?;
 
         if !status.is_success() {
+            let body = response.text().await?;
             let retryable = status.as_u16() == 429 || status.as_u16() >= 500;
             let message = match serde_json::from_str::<ErrorResponse>(&body) {
                 Ok(err) => err.error.message,
@@ -138,26 +162,76 @@ impl Provider for OpenRouterProvider {
             });
         }
 
-        let chat_response: ChatResponse = serde_json::from_str(&body)?;
-        let latency = start.elapsed();
+        if config.stream {
+            // Handle streaming response (SSE format)
+            let mut content = String::new();
+            let mut tokens_in = 0u32;
+            let mut tokens_out = 0u32;
+            let mut stream = response.bytes_stream();
 
-        let content = chat_response
-            .choices
-            .first()
-            .map(|c| c.message.content.clone())
-            .unwrap_or_default();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk?;
+                let text = String::from_utf8_lossy(&chunk);
 
-        let (tokens_in, tokens_out) = chat_response
-            .usage
-            .map(|u| (u.prompt_tokens, u.completion_tokens))
-            .unwrap_or((0, 0));
+                for line in text.lines() {
+                    if line.starts_with("data: ") {
+                        let data = &line[6..];
+                        if data == "[DONE]" {
+                            continue;
+                        }
+                        if let Ok(chunk) = serde_json::from_str::<StreamChunk>(data) {
+                            for choice in chunk.choices {
+                                if let Some(delta) = choice.delta {
+                                    if let Some(c) = delta.content {
+                                        content.push_str(&c);
+                                    }
+                                }
+                            }
+                            if let Some(usage) = chunk.usage {
+                                tokens_in = usage.prompt_tokens;
+                                tokens_out = usage.completion_tokens;
+                            }
+                        }
+                    }
+                }
+            }
 
-        Ok(Response {
-            content,
-            tokens_in,
-            tokens_out,
-            latency,
-        })
+            // Estimate tokens if not provided in stream
+            if tokens_out == 0 {
+                tokens_out = (content.len() / 4) as u32;
+            }
+
+            let latency = start.elapsed();
+            Ok(Response {
+                content,
+                tokens_in,
+                tokens_out,
+                latency,
+            })
+        } else {
+            // Non-streaming response
+            let body = response.text().await?;
+            let chat_response: ChatResponse = serde_json::from_str(&body)?;
+            let latency = start.elapsed();
+
+            let content = chat_response
+                .choices
+                .first()
+                .map(|c| c.message.content.clone())
+                .unwrap_or_default();
+
+            let (tokens_in, tokens_out) = chat_response
+                .usage
+                .map(|u| (u.prompt_tokens, u.completion_tokens))
+                .unwrap_or((0, 0));
+
+            Ok(Response {
+                content,
+                tokens_in,
+                tokens_out,
+                latency,
+            })
+        }
     }
 }
 
@@ -200,6 +274,7 @@ mod tests {
             }],
             temperature: 0.7,
             max_tokens: 100,
+            stream: false,
         };
         let json = serde_json::to_string(&request).unwrap();
         assert!(json.contains("anthropic/claude-3-haiku"));

@@ -21,10 +21,7 @@ pub enum Error {
     },
 
     #[error("Missing API key: set {env_var} environment variable for {provider}")]
-    Auth {
-        provider: String,
-        env_var: String,
-    },
+    Auth { provider: String, env_var: String },
 
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
@@ -69,20 +66,56 @@ mod tests {
 
     #[test]
     fn test_exit_codes() {
-        assert_eq!(Error::Api { provider: "test".into(), message: "fail".into(), retryable: false }.exit_code(), 1);
-        assert_eq!(Error::Input { message: "bad".into(), path: None, line: None }.exit_code(), 2);
-        assert_eq!(Error::Auth { provider: "openai".into(), env_var: "OPENAI_API_KEY".into() }.exit_code(), 3);
+        assert_eq!(
+            Error::Api {
+                provider: "test".into(),
+                message: "fail".into(),
+                retryable: false
+            }
+            .exit_code(),
+            1
+        );
+        assert_eq!(
+            Error::Input {
+                message: "bad".into(),
+                path: None,
+                line: None
+            }
+            .exit_code(),
+            2
+        );
+        assert_eq!(
+            Error::Auth {
+                provider: "openai".into(),
+                env_var: "OPENAI_API_KEY".into()
+            }
+            .exit_code(),
+            3
+        );
     }
 
     #[test]
     fn test_retryable() {
-        assert!(Error::Api { provider: "test".into(), message: "rate limit".into(), retryable: true }.is_retryable());
-        assert!(!Error::Api { provider: "test".into(), message: "bad request".into(), retryable: false }.is_retryable());
+        assert!(Error::Api {
+            provider: "test".into(),
+            message: "rate limit".into(),
+            retryable: true
+        }
+        .is_retryable());
+        assert!(!Error::Api {
+            provider: "test".into(),
+            message: "bad request".into(),
+            retryable: false
+        }
+        .is_retryable());
     }
 
     #[test]
     fn test_error_display() {
-        let err = Error::Auth { provider: "openai".into(), env_var: "OPENAI_API_KEY".into() };
+        let err = Error::Auth {
+            provider: "openai".into(),
+            env_var: "OPENAI_API_KEY".into(),
+        };
         assert!(err.to_string().contains("OPENAI_API_KEY"));
     }
 }

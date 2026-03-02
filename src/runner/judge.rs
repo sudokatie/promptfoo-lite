@@ -117,7 +117,10 @@ fn parse_judge_response(content: &str) -> Result<JudgeScore> {
     let json_str = extract_json(content);
 
     let parsed: serde_json::Value = serde_json::from_str(json_str).map_err(|e| Error::Input {
-        message: format!("Failed to parse judge response as JSON: {}. Response: {}", e, content),
+        message: format!(
+            "Failed to parse judge response as JSON: {}. Response: {}",
+            e, content
+        ),
         path: None,
         line: None,
     })?;
@@ -204,7 +207,8 @@ mod tests {
 
     #[test]
     fn test_parse_judge_response_valid() {
-        let json = r#"{"winner": "A", "score_a": 8, "score_b": 6, "explanation": "Response A is better"}"#;
+        let json =
+            r#"{"winner": "A", "score_a": 8, "score_b": 6, "explanation": "Response A is better"}"#;
         let result = parse_judge_response(json).unwrap();
         assert_eq!(result.winner, Winner::A);
         assert_eq!(result.score, 8);
@@ -221,7 +225,8 @@ mod tests {
 
     #[test]
     fn test_parse_judge_response_tie() {
-        let json = r#"{"winner": "Tie", "score_a": 7, "score_b": 7, "explanation": "Equal quality"}"#;
+        let json =
+            r#"{"winner": "Tie", "score_a": 7, "score_b": 7, "explanation": "Equal quality"}"#;
         let result = parse_judge_response(json).unwrap();
         assert_eq!(result.winner, Winner::Tie);
         assert_eq!(result.score, 7);

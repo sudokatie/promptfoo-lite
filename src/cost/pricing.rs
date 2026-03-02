@@ -40,7 +40,7 @@ pub fn get_pricing(provider: &str, model: &str) -> Option<Pricing> {
 
 fn get_openai_pricing(model: &str) -> Option<Pricing> {
     let model_lower = model.to_lowercase();
-    
+
     // GPT-4o family
     if model_lower.contains("gpt-4o-mini") {
         return Some(Pricing::new(0.15, 0.60));
@@ -48,12 +48,12 @@ fn get_openai_pricing(model: &str) -> Option<Pricing> {
     if model_lower.contains("gpt-4o") {
         return Some(Pricing::new(2.50, 10.00));
     }
-    
+
     // GPT-4 Turbo
     if model_lower.contains("gpt-4-turbo") || model_lower.contains("gpt-4-1106") {
         return Some(Pricing::new(10.00, 30.00));
     }
-    
+
     // GPT-4 (legacy)
     if model_lower.contains("gpt-4-32k") {
         return Some(Pricing::new(60.00, 120.00));
@@ -61,12 +61,12 @@ fn get_openai_pricing(model: &str) -> Option<Pricing> {
     if model_lower.contains("gpt-4") {
         return Some(Pricing::new(30.00, 60.00));
     }
-    
+
     // GPT-3.5 Turbo
     if model_lower.contains("gpt-3.5-turbo") {
         return Some(Pricing::new(0.50, 1.50));
     }
-    
+
     // o1 models
     if model_lower.contains("o1-preview") {
         return Some(Pricing::new(15.00, 60.00));
@@ -74,43 +74,43 @@ fn get_openai_pricing(model: &str) -> Option<Pricing> {
     if model_lower.contains("o1-mini") {
         return Some(Pricing::new(3.00, 12.00));
     }
-    
+
     None
 }
 
 fn get_anthropic_pricing(model: &str) -> Option<Pricing> {
     let model_lower = model.to_lowercase();
-    
+
     // Claude 3.5
     if model_lower.contains("claude-3-5-sonnet") || model_lower.contains("claude-sonnet-4") {
         return Some(Pricing::new(3.00, 15.00));
     }
-    
+
     // Claude 3 Opus
     if model_lower.contains("claude-3-opus") || model_lower.contains("claude-opus-4") {
         return Some(Pricing::new(15.00, 75.00));
     }
-    
+
     // Claude 3 Sonnet
     if model_lower.contains("claude-3-sonnet") {
         return Some(Pricing::new(3.00, 15.00));
     }
-    
+
     // Claude 3 Haiku
     if model_lower.contains("claude-3-haiku") {
         return Some(Pricing::new(0.25, 1.25));
     }
-    
+
     // Claude 2
     if model_lower.contains("claude-2") {
         return Some(Pricing::new(8.00, 24.00));
     }
-    
+
     // Claude Instant
     if model_lower.contains("claude-instant") {
         return Some(Pricing::new(0.80, 2.40));
     }
-    
+
     None
 }
 
@@ -123,7 +123,7 @@ fn get_openrouter_pricing(model: &str) -> Option<Pricing> {
     if model.contains("claude") {
         return get_anthropic_pricing(model);
     }
-    
+
     // Fallback for unknown OpenRouter models
     None
 }
@@ -132,21 +132,21 @@ fn get_openrouter_pricing(model: &str) -> Option<Pricing> {
 pub fn get_pricing_for_model(model: &str) -> Option<Pricing> {
     // Try to infer provider from model name
     let model_lower = model.to_lowercase();
-    
+
     if model_lower.starts_with("gpt-") || model_lower.starts_with("o1-") {
         return get_pricing("openai", model);
     }
     if model_lower.starts_with("claude") {
         return get_pricing("anthropic", model);
     }
-    
+
     // Try all providers
     for provider in ["openai", "anthropic", "ollama"] {
         if let Some(p) = get_pricing(provider, model) {
             return Some(p);
         }
     }
-    
+
     None
 }
 
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn test_calculate_cost() {
         let pricing = Pricing::new(1.0, 2.0); // $1/M input, $2/M output
-        // 1000 input + 500 output = $0.001 + $0.001 = $0.002
+                                              // 1000 input + 500 output = $0.001 + $0.001 = $0.002
         let cost = pricing.calculate(1000, 500);
         assert!((cost - 0.002).abs() < 0.0001);
     }
@@ -239,6 +239,8 @@ mod tests {
     fn test_list_models() {
         let models = list_models();
         assert!(models.len() >= 10);
-        assert!(models.iter().any(|(p, m, _)| *p == "openai" && *m == "gpt-4o"));
+        assert!(models
+            .iter()
+            .any(|(p, m, _)| *p == "openai" && *m == "gpt-4o"));
     }
 }

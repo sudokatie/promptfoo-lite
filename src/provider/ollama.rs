@@ -1,6 +1,7 @@
 //! Ollama provider implementation (local models)
 
 use async_trait::async_trait;
+use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
@@ -21,8 +22,8 @@ pub struct OllamaProvider {
 impl OllamaProvider {
     /// Create a new Ollama provider, using OLLAMA_HOST env var or default localhost
     pub fn new(model: String) -> Self {
-        let base_url = std::env::var("OLLAMA_HOST")
-            .unwrap_or_else(|_| DEFAULT_OLLAMA_URL.to_string());
+        let base_url =
+            std::env::var("OLLAMA_HOST").unwrap_or_else(|_| DEFAULT_OLLAMA_URL.to_string());
         Self {
             model,
             client: Client::new(),
@@ -49,11 +50,7 @@ impl OllamaProvider {
 
     /// List available models
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>> {
-        let response = self
-            .client
-            .get(self.tags_url())
-            .send()
-            .await?;
+        let response = self.client.get(self.tags_url()).send().await?;
 
         if !response.status().is_success() {
             return Err(Error::Api {
@@ -85,6 +82,20 @@ struct GenerateOptions {
 #[derive(Deserialize)]
 struct GenerateResponse {
     response: String,
+    #[serde(default)]
+    prompt_eval_count: u32,
+    #[serde(default)]
+    eval_count: u32,
+    #[serde(default)]
+    done: bool,
+}
+
+/// Streaming response chunk from Ollama
+#[derive(Deserialize)]
+struct StreamChunk {
+    response: String,
+    #[serde(default)]
+    done: bool,
     #[serde(default)]
     prompt_eval_count: u32,
     #[serde(default)]
@@ -121,7 +132,7 @@ impl Provider for OllamaProvider {
         let request = GenerateRequest {
             model: self.model.clone(),
             prompt: prompt.to_string(),
-            stream: false,
+            stream: config.stream,
             options: GenerateOptions {
                 temperature: config.temperature,
                 num_predict: config.max_tokens,
@@ -151,9 +162,9 @@ impl Provider for OllamaProvider {
             })?;
 
         let status = response.status();
-        let body = response.text().await?;
 
         if !status.is_success() {
+            let body = response.text().await?;
             let message = match serde_json::from_str::<ErrorResponse>(&body) {
                 Ok(err) => err.error,
                 Err(_) => format!("HTTP {}: {}", status, body),
@@ -165,15 +176,52 @@ impl Provider for OllamaProvider {
             });
         }
 
-        let generate_response: GenerateResponse = serde_json::from_str(&body)?;
-        let latency = start.elapsed();
+        if config.stream {
+            // Handle streaming response
+            let mut content = String::new();
+            let mut tokens_in = 0u32;
+            let mut tokens_out = 0u32;
+            let mut stream = response.bytes_stream();
 
-        Ok(Response {
-            content: generate_response.response,
-            tokens_in: generate_response.prompt_eval_count,
-            tokens_out: generate_response.eval_count,
-            latency,
-        })
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk?;
+                let text = String::from_utf8_lossy(&chunk);
+
+                // Ollama sends newline-delimited JSON
+                for line in text.lines() {
+                    if line.is_empty() {
+                        continue;
+                    }
+                    if let Ok(chunk) = serde_json::from_str::<StreamChunk>(line) {
+                        content.push_str(&chunk.response);
+                        if chunk.done {
+                            tokens_in = chunk.prompt_eval_count;
+                            tokens_out = chunk.eval_count;
+                        }
+                    }
+                }
+            }
+
+            let latency = start.elapsed();
+            Ok(Response {
+                content,
+                tokens_in,
+                tokens_out,
+                latency,
+            })
+        } else {
+            // Non-streaming response
+            let body = response.text().await?;
+            let generate_response: GenerateResponse = serde_json::from_str(&body)?;
+            let latency = start.elapsed();
+
+            Ok(Response {
+                content: generate_response.response,
+                tokens_in: generate_response.prompt_eval_count,
+                tokens_out: generate_response.eval_count,
+                latency,
+            })
+        }
     }
 }
 
@@ -190,19 +238,30 @@ mod tests {
     #[test]
     fn test_default_url() {
         let provider = OllamaProvider::new("llama3".into());
-        assert_eq!(provider.generate_url(), "http://localhost:11434/api/generate");
+        assert_eq!(
+            provider.generate_url(),
+            "http://localhost:11434/api/generate"
+        );
     }
 
     #[test]
     fn test_custom_url() {
-        let provider = OllamaProvider::with_base_url("llama3".into(), "http://192.168.1.100:11434".into());
-        assert_eq!(provider.generate_url(), "http://192.168.1.100:11434/api/generate");
+        let provider =
+            OllamaProvider::with_base_url("llama3".into(), "http://192.168.1.100:11434".into());
+        assert_eq!(
+            provider.generate_url(),
+            "http://192.168.1.100:11434/api/generate"
+        );
     }
 
     #[test]
     fn test_custom_url_trailing_slash() {
-        let provider = OllamaProvider::with_base_url("llama3".into(), "http://localhost:11434/".into());
-        assert_eq!(provider.generate_url(), "http://localhost:11434/api/generate");
+        let provider =
+            OllamaProvider::with_base_url("llama3".into(), "http://localhost:11434/".into());
+        assert_eq!(
+            provider.generate_url(),
+            "http://localhost:11434/api/generate"
+        );
     }
 
     #[test]

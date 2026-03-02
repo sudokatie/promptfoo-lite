@@ -27,11 +27,13 @@ fn load_cases(cases_arg: &Option<String>) -> Result<Vec<crate::cases::types::Tes
     match cases_arg {
         Some(path) if path == "-" => {
             let mut content = String::new();
-            std::io::stdin().read_to_string(&mut content).map_err(|e| Error::Input {
-                message: format!("Failed to read cases from stdin: {}", e),
-                path: None,
-                line: None,
-            })?;
+            std::io::stdin()
+                .read_to_string(&mut content)
+                .map_err(|e| Error::Input {
+                    message: format!("Failed to read cases from stdin: {}", e),
+                    path: None,
+                    line: None,
+                })?;
             cases_loader::load_content(&content)
         }
         Some(path) => {
@@ -156,13 +158,25 @@ async fn cmd_compare(args: CompareArgs) -> Result<()> {
         }
     };
 
-    println!("{}", output);
+    // Write to file or stdout
+    if let Some(ref file_path) = args.file {
+        fs::write(file_path, &output).map_err(|e| Error::Input {
+            message: format!("Failed to write output file: {}", e),
+            path: Some(file_path.clone()),
+            line: None,
+        })?;
+        if !args.quiet {
+            eprintln!("Output written to {}", file_path.display());
+        }
+    } else {
+        println!("{}", output);
+    }
     Ok(())
 }
 
 async fn cmd_run(args: super::args::RunArgs) -> Result<()> {
-    use crate::output::text::format_cost;
     use crate::cost::pricing;
+    use crate::output::text::format_cost;
     use crate::prompt::{parser, template};
     use crate::runner::executor::Executor;
     use crate::types::RequestConfig;
@@ -172,11 +186,13 @@ async fn cmd_run(args: super::args::RunArgs) -> Result<()> {
     let prompt_content = if args.prompt.to_str() == Some("-") {
         use std::io::Read;
         let mut content = String::new();
-        std::io::stdin().read_to_string(&mut content).map_err(|e| Error::Input {
-            message: format!("Failed to read from stdin: {}", e),
-            path: None,
-            line: None,
-        })?;
+        std::io::stdin()
+            .read_to_string(&mut content)
+            .map_err(|e| Error::Input {
+                message: format!("Failed to read from stdin: {}", e),
+                path: None,
+                line: None,
+            })?;
         content
     } else {
         fs::read_to_string(&args.prompt).map_err(|e| Error::Input {
@@ -204,7 +220,9 @@ async fn cmd_run(args: super::args::RunArgs) -> Result<()> {
 
     // Execute
     let executor = Executor::new();
-    let response = executor.execute(provider.as_ref(), &args.model, &rendered.text, &config).await?;
+    let response = executor
+        .execute(provider.as_ref(), &args.model, &rendered.text, &config)
+        .await?;
 
     // Calculate cost
     let pricing_info = pricing::get_pricing(provider.name(), &args.model);
@@ -213,36 +231,47 @@ async fn cmd_run(args: super::args::RunArgs) -> Result<()> {
         .map(|p| p.calculate(response.tokens_in, response.tokens_out))
         .unwrap_or(0.0);
 
-    // Output
-    match args.output {
+    // Format output
+    let output = match args.output {
         OutputFormat::Text => {
-            println!("{}", response.content);
-            eprintln!("\n---");
-            eprintln!("Tokens: {}in/{}out | Latency: {}ms | Cost: {}", 
-                response.tokens_in, response.tokens_out,
+            format!(
+                "{}\n\n---\nTokens: {}in/{}out | Latency: {}ms | Cost: {}",
+                response.content,
+                response.tokens_in,
+                response.tokens_out,
                 response.latency.as_millis(),
-                format_cost(cost));
+                format_cost(cost)
+            )
         }
         OutputFormat::Json => {
-            let output = serde_json::json!({
+            let json = serde_json::json!({
                 "response": response.content,
                 "tokens_in": response.tokens_in,
                 "tokens_out": response.tokens_out,
                 "latency_ms": response.latency.as_millis() as u64,
                 "cost_usd": cost
             });
-            println!("{}", serde_json::to_string_pretty(&output)?);
+            serde_json::to_string_pretty(&json)?
         }
         OutputFormat::Markdown => {
-            println!("## Response\n");
-            println!("{}\n", response.content);
-            println!("---\n");
-            println!("| Metric | Value |");
-            println!("|--------|-------|");
-            println!("| Tokens (in/out) | {}/{} |", response.tokens_in, response.tokens_out);
-            println!("| Latency | {}ms |", response.latency.as_millis());
-            println!("| Cost | {} |", format_cost(cost));
+            format!("## Response\n\n{}\n\n---\n\n| Metric | Value |\n|--------|-------|\n| Tokens (in/out) | {}/{} |\n| Latency | {}ms |\n| Cost | {} |",
+                response.content,
+                response.tokens_in, response.tokens_out,
+                response.latency.as_millis(),
+                format_cost(cost))
         }
+    };
+
+    // Write to file or stdout
+    if let Some(ref file_path) = args.file {
+        fs::write(file_path, &output).map_err(|e| Error::Input {
+            message: format!("Failed to write output file: {}", e),
+            path: Some(file_path.clone()),
+            line: None,
+        })?;
+        eprintln!("Output written to {}", file_path.display());
+    } else {
+        println!("{}", output);
     }
 
     Ok(())
@@ -252,30 +281,35 @@ async fn cmd_models(args: super::args::ModelsArgs) -> Result<()> {
     use crate::cost::pricing;
 
     let models = pricing::list_models();
-    
+
     // Filter by provider if specified
     let filtered: Vec<_> = if let Some(ref provider) = args.provider {
-        models.iter()
-            .filter(|(p, _, _)| p == provider)
-            .collect()
+        models.iter().filter(|(p, _, _)| p == provider).collect()
     } else {
         models.iter().collect()
     };
 
     match args.output {
         OutputFormat::Text => {
-            println!("{:<15} {:<30} {:>15} {:>15}", "Provider", "Model", "Input $/1M", "Output $/1M");
+            println!(
+                "{:<15} {:<30} {:>15} {:>15}",
+                "Provider", "Model", "Input $/1M", "Output $/1M"
+            );
             println!("{:-<15} {:-<30} {:-<15} {:-<15}", "", "", "", "");
             for (provider, model, pricing_info) in &filtered {
-                println!("{:<15} {:<30} {:>15.4} {:>15.4}", 
-                    provider, model, 
-                    pricing_info.input_per_million, 
-                    pricing_info.output_per_million);
+                println!(
+                    "{:<15} {:<30} {:>15.4} {:>15.4}",
+                    provider,
+                    model,
+                    pricing_info.input_per_million,
+                    pricing_info.output_per_million
+                );
             }
             println!("\nTotal: {} models", filtered.len());
         }
         OutputFormat::Json => {
-            let output: Vec<_> = filtered.iter()
+            let output: Vec<_> = filtered
+                .iter()
                 .map(|(provider, model, pricing_info)| {
                     serde_json::json!({
                         "provider": provider,
@@ -292,10 +326,13 @@ async fn cmd_models(args: super::args::ModelsArgs) -> Result<()> {
             println!("| Provider | Model | Input $/1M | Output $/1M |");
             println!("|----------|-------|------------|-------------|");
             for (provider, model, pricing_info) in &filtered {
-                println!("| {} | {} | ${:.4} | ${:.4} |", 
-                    provider, model, 
-                    pricing_info.input_per_million, 
-                    pricing_info.output_per_million);
+                println!(
+                    "| {} | {} | ${:.4} | ${:.4} |",
+                    provider,
+                    model,
+                    pricing_info.input_per_million,
+                    pricing_info.output_per_million
+                );
             }
         }
     }
@@ -355,11 +392,25 @@ async fn cmd_cost(args: super::args::CostArgs) -> Result<()> {
             println!("Max output tokens (per prompt): 1024");
             println!();
             println!("Estimated cost:");
-            println!("  Minimum (input only): {}", format_cost(batch.total_min_cost));
-            println!("  Maximum (with output): {}", format_cost(batch.total_max_cost));
-            
-            if batch.estimates.first().and_then(|e| e.pricing.as_ref()).is_none() {
-                println!("\nNote: No pricing data available for model '{}'", args.model);
+            println!(
+                "  Minimum (input only): {}",
+                format_cost(batch.total_min_cost)
+            );
+            println!(
+                "  Maximum (with output): {}",
+                format_cost(batch.total_max_cost)
+            );
+
+            if batch
+                .estimates
+                .first()
+                .and_then(|e| e.pricing.as_ref())
+                .is_none()
+            {
+                println!(
+                    "\nNote: No pricing data available for model '{}'",
+                    args.model
+                );
             }
         }
         OutputFormat::Json => {
@@ -381,9 +432,18 @@ async fn cmd_cost(args: super::args::CostArgs) -> Result<()> {
             println!("|--------|-------|");
             println!("| Prompts | {} |", batch.count);
             println!("| Total input tokens | {} |", batch.total_input_tokens);
-            println!("| Max output tokens | {} |", batch.total_estimated_output_tokens);
-            println!("| Min cost (input only) | {} |", format_cost(batch.total_min_cost));
-            println!("| Max cost (with output) | {} |", format_cost(batch.total_max_cost));
+            println!(
+                "| Max output tokens | {} |",
+                batch.total_estimated_output_tokens
+            );
+            println!(
+                "| Min cost (input only) | {} |",
+                format_cost(batch.total_min_cost)
+            );
+            println!(
+                "| Max cost (with output) | {} |",
+                format_cost(batch.total_max_cost)
+            );
         }
     }
 
