@@ -21,6 +21,7 @@ thiserror = "1"
 async-trait = "0.1"
 futures = "0.3"
 regex = "1"
+csv = "1"
 
 [dev-dependencies]
 wiremock = "0.5"

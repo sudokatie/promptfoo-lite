@@ -156,7 +156,7 @@ Or use a test cases file for multiple runs:
 
 ## Test Cases
 
-Test cases can be JSON or JSONL format:
+Test cases can be JSON, JSONL, or CSV format:
 
 **JSON array:**
 ```json
@@ -172,11 +172,30 @@ Test cases can be JSON or JSONL format:
 {"vars": {"name": "Bob"}}
 ```
 
+**CSV (header row defines variable names):**
+```csv
+name,input,expected,description
+Alice,Hello,Hi Alice,Greeting test
+Bob,Goodbye,Bye Bob,Farewell test
+```
+
+Special columns `expected` and `description` are handled specially. All other columns become template variables.
+
 **From stdin:**
 ```bash
 cat inputs.jsonl | pf compare a.txt b.txt --cases -
 echo '{"vars": {"name": "Test"}}' | pf run prompt.txt --cases -
 ```
+
+### Matrix Output
+
+When running many test cases, use matrix output to see results in a grid:
+
+```bash
+pf compare a.txt b.txt --cases tests.csv --output matrix
+```
+
+This displays a table with test cases as rows and prompts as columns, plus summary statistics showing wins and average scores.
 
 ## Output Formats
 
